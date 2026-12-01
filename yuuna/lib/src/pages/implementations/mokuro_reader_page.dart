@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:math' as math;
 
+import 'package:flutter/gestures.dart' as gestures show Drag;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:fluttertoast/fluttertoast.dart';
@@ -58,7 +59,7 @@ class _MokuroReaderPageState extends BaseSourcePageState<MokuroReaderPage>
 
   bool _chromeVisible = false;
   bool _zoomed = false;
-  int _zoomResetToken = 0;
+  final TransformationController _zoomController = TransformationController();
   _Highlight? _highlight;
   bool _isRecursiveSearching = false;
   Orientation? _orientation;
@@ -79,6 +80,7 @@ class _MokuroReaderPageState extends BaseSourcePageState<MokuroReaderPage>
     WidgetsBinding.instance.removeObserver(this);
     settings.removeListener(_onSettingsChanged);
     _pageController?.dispose();
+    _zoomController.dispose();
     _focusNode.dispose();
     super.dispose();
   }
@@ -177,6 +179,8 @@ class _MokuroReaderPageState extends BaseSourcePageState<MokuroReaderPage>
       return;
     }
     _layoutKey = key;
+    _swipe?.cancel();
+    _swipe = null;
     _spreads = _computeSpreads(dual: dual, hasCover: hasCover);
     _spreadIndex = _spreads.indexWhere((s) => s.contains(_pageIndex));
     if (_spreadIndex < 0) {
@@ -199,7 +203,7 @@ class _MokuroReaderPageState extends BaseSourcePageState<MokuroReaderPage>
       _spreadIndex = index;
       _pageIndex = _spreads[index].first;
       _zoomed = false;
-      _zoomResetToken++;
+      _zoomController.value = Matrix4.identity();
     });
     _saveProgress();
     _precacheAround(index);
@@ -667,32 +671,142 @@ class _MokuroReaderPageState extends BaseSourcePageState<MokuroReaderPage>
   }
 
   Widget _buildPager() {
-    return PageView.builder(
-      key: ValueKey(_layoutKey),
-      controller: _pageController,
-      reverse: _rightToLeft,
-      physics: _zoomed
-          ? const NeverScrollableScrollPhysics()
-          : const PageScrollPhysics(),
-      itemCount: _spreads.length,
-      onPageChanged: _onSpreadChanged,
-      itemBuilder: (context, index) {
-        return _ZoomableSpread(
-          key: ValueKey('spread-$index'),
-          resetToken: index == _spreadIndex ? _zoomResetToken : -1,
-          onZoomChanged: (zoomed) {
-            if (index == _spreadIndex && zoomed != _zoomed) {
-              setState(() => _zoomed = zoomed);
-            }
-          },
-          child: GestureDetector(
+    // One InteractiveViewer wraps the whole pager and owns every touch: a
+    // single finger drives the page swipe by hand ([_onSwipeStart]), two
+    // fingers zoom. The pager has no drag recogniser of its own, so a pinch
+    // can't lose the gesture arena to a page drag when one thumb lands and
+    // moves before the other. It sits outside the pager because a scrolling
+    // pager ignores pointers on its children, which would hide the second
+    // finger from a per-page viewer.
+    return InteractiveViewer(
+      transformationController: _zoomController,
+      minScale: 1,
+      maxScale: 5,
+      onInteractionStart: _onSwipeStart,
+      onInteractionUpdate: (details) {
+        _updateZoomed();
+        _onSwipeUpdate(details);
+      },
+      onInteractionEnd: (details) {
+        _updateZoomed();
+        _onSwipeEnd(details);
+      },
+      child: PageView.builder(
+        key: ValueKey(_layoutKey),
+        controller: _pageController,
+        reverse: _rightToLeft,
+        physics: const NeverScrollableScrollPhysics(
+          parent: ClampingScrollPhysics(),
+        ),
+        itemCount: _spreads.length,
+        onPageChanged: _onSpreadChanged,
+        itemBuilder: (context, index) {
+          return GestureDetector(
             behavior: HitTestBehavior.opaque,
             onTapUp: (details) => _onBackgroundTap(details.globalPosition),
             child: Center(child: _buildSpread(_spreads[index])),
-          ),
-        );
+          );
+        },
+      ),
+    );
+  }
+
+  void _updateZoomed() {
+    final zoomed = _zoomController.value.getMaxScaleOnAxis() > 1.01;
+    if (zoomed != _zoomed) {
+      setState(() => _zoomed = zoomed);
+    }
+  }
+
+  // ---------------------------------------------------------------------------
+  // Swipe paging, driven by the pager's InteractiveViewer gesture
+
+  gestures.Drag? _swipe;
+  int _swipeStartSpread = 0;
+
+  void _onSwipeStart(ScaleStartDetails details) {
+    _swipe?.cancel();
+    _swipe = null;
+    final controller = _pageController;
+    if (_zoomed ||
+        details.pointerCount > 1 ||
+        controller == null ||
+        !controller.hasClients) {
+      return;
+    }
+    _swipeStartSpread = _spreadIndex;
+    late final gestures.Drag drag;
+    drag = controller.position.drag(
+      DragStartDetails(
+        globalPosition: details.focalPoint,
+        localPosition: details.localFocalPoint,
+        sourceTimeStamp: details.sourceTimeStamp,
+      ),
+      () {
+        if (identical(_swipe, drag)) {
+          _swipe = null;
+        }
       },
     );
+    _swipe = drag;
+  }
+
+  void _onSwipeUpdate(ScaleUpdateDetails details) {
+    final swipe = _swipe;
+    if (swipe == null) {
+      return;
+    }
+    if (details.pointerCount > 1) {
+      _cancelSwipe();
+      return;
+    }
+    final dx = details.focalPointDelta.dx;
+    swipe.update(DragUpdateDetails(
+      globalPosition: details.focalPoint,
+      localPosition: details.localFocalPoint,
+      delta: Offset(dx, 0),
+      primaryDelta: dx,
+      sourceTimeStamp: details.sourceTimeStamp,
+    ));
+  }
+
+  /// A second finger joined a swipe: it's a pinch, not a page turn. Put the
+  /// page back and let the InteractiveViewer zoom.
+  void _cancelSwipe() {
+    final swipe = _swipe;
+    _swipe = null;
+    swipe?.cancel();
+    final controller = _pageController;
+    if (controller != null && controller.hasClients) {
+      controller.animateToPage(
+        _swipeStartSpread,
+        duration: const Duration(milliseconds: 150),
+        curve: Curves.easeOut,
+      );
+    }
+  }
+
+  void _onSwipeEnd(ScaleEndDetails details) {
+    final swipe = _swipe;
+    if (swipe == null) {
+      return;
+    }
+    if (details.pointerCount > 0) {
+      // Fingers are still down, so a second finger joined: a pinch.
+      _cancelSwipe();
+      return;
+    }
+    _swipe = null;
+    // A slow drag settles on whichever page is mostly on screen instead of
+    // flicking onwards; only a real flick turns the page early.
+    var vx = details.velocity.pixelsPerSecond.dx;
+    if (vx.abs() < 300) {
+      vx = 0;
+    }
+    swipe.end(DragEndDetails(
+      velocity: Velocity(pixelsPerSecond: Offset(vx, 0)),
+      primaryVelocity: vx,
+    ));
   }
 
   Widget _buildSpread(List<int> pages) {
@@ -899,68 +1013,6 @@ class _MokuroReaderPageState extends BaseSourcePageState<MokuroReaderPage>
           ],
         ),
       ),
-    );
-  }
-}
-
-/// A spread that can be pinch-zoomed. Reports whether it is zoomed so the
-/// pager can stop swiping while the user pans around.
-class _ZoomableSpread extends StatefulWidget {
-  const _ZoomableSpread({
-    required this.child,
-    required this.onZoomChanged,
-    required this.resetToken,
-    super.key,
-  });
-
-  final Widget child;
-  final ValueChanged<bool> onZoomChanged;
-
-  /// Changes whenever the spread should return to fit-to-screen.
-  final int resetToken;
-
-  @override
-  State<_ZoomableSpread> createState() => _ZoomableSpreadState();
-}
-
-class _ZoomableSpreadState extends State<_ZoomableSpread> {
-  final TransformationController _controller = TransformationController();
-  bool _zoomed = false;
-
-  @override
-  void didUpdateWidget(covariant _ZoomableSpread oldWidget) {
-    super.didUpdateWidget(oldWidget);
-    if (oldWidget.resetToken != widget.resetToken && _zoomed) {
-      _controller.value = Matrix4.identity();
-      _zoomed = false;
-    }
-  }
-
-  @override
-  void dispose() {
-    _controller.dispose();
-    super.dispose();
-  }
-
-  void _update() {
-    final zoomed = _controller.value.getMaxScaleOnAxis() > 1.01;
-    if (zoomed != _zoomed) {
-      _zoomed = zoomed;
-      widget.onZoomChanged(zoomed);
-      setState(() {});
-    }
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return InteractiveViewer(
-      transformationController: _controller,
-      minScale: 1,
-      maxScale: 5,
-      panEnabled: _zoomed,
-      onInteractionUpdate: (_) => _update(),
-      onInteractionEnd: (_) => _update(),
-      child: SizedBox.expand(child: widget.child),
     );
   }
 }
