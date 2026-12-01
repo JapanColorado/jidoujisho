@@ -13,6 +13,7 @@ import 'package:mime/mime.dart';
 import 'package:path/path.dart' as p;
 import 'package:yuuna/language.dart';
 import 'package:yuuna/media.dart';
+import 'package:yuuna/mokuro.dart';
 import 'package:yuuna/models.dart';
 import 'package:yuuna/pages.dart';
 import 'package:yuuna/utils.dart';
@@ -374,6 +375,79 @@ class ReaderTtuSource extends ReaderMediaSource {
     List<MediaItem> itemsByLastOpened = itemsById.map((e) => e.value).toList();
 
     return itemsByLastOpened;
+  }
+
+  /// Whether the bundled ッツ reader syncs with reader.ttsu.app through the
+  /// user's Google Drive (books, progress, statistics, audiobook data).
+  bool get driveSyncEnabled {
+    return getPreference<bool>(key: 'drive_sync_enabled', defaultValue: false);
+  }
+
+  /// Turn [driveSyncEnabled] on or off. Takes effect the next time a ttsu
+  /// page loads (see [hostUserScript]).
+  Future<void> setDriveSyncEnabled({required bool value}) async {
+    await setPreference<bool>(key: 'drive_sync_enabled', value: value);
+  }
+
+  /// Name of ttsu's built-in Google Drive storage source.
+  static const String ttuGDriveSource = 'ttu-gdrive-default';
+
+  /// Runs at document start on every ttsu page. Marks the page as hosted by
+  /// jidoujisho, so the patched ttsu (see `ttu/patches/`) asks the app for
+  /// Google tokens instead of opening an OAuth popup, and applies the native
+  /// sync switch to ttsu's own settings once each time it changes, so the
+  /// user can still fine-tune them in ttsu afterwards.
+  String get hostUserScript {
+    final want = driveSyncEnabled ? 'on' : 'off';
+    return """
+window.__jidoujishoHost = true;
+(function () {
+  try {
+    var want = '$want';
+    var s = window.localStorage;
+    if (s.getItem('jidoujishoDriveSync') === want) return;
+    if (want === 'on') {
+      s.setItem('gDriveStorageSource', '$ttuGDriveSource');
+      s.setItem('syncTarget', '$ttuGDriveSource');
+      s.setItem('autoReplication', 'all');
+    } else if (s.getItem('jidoujishoDriveSync') === 'on') {
+      if (s.getItem('syncTarget') === '$ttuGDriveSource') s.setItem('syncTarget', '');
+      s.setItem('autoReplication', 'off');
+    }
+    s.setItem('jidoujishoDriveSync', want);
+  } catch (e) {}
+})();
+""";
+  }
+
+  /// Answer the patched ttsu's `jidoujishoGoogleToken` request with a Drive
+  /// access token from the app's Google sign-in. Only pages served by
+  /// [TtuAssetsServer] get one: the token can read the whole Drive.
+  Future<Map<String, dynamic>> answerGoogleTokenRequest({
+    required WebUri? pageUrl,
+    required List<dynamic> arguments,
+  }) async {
+    final host = pageUrl?.host;
+    if (host != 'localhost' && host != '127.0.0.1') {
+      return {'error': 'Not allowed'};
+    }
+    final options = arguments.isNotEmpty && arguments.first is Map
+        ? arguments.first as Map
+        : const {};
+    try {
+      final token = await GoogleDriveClient.instance
+          .accessToken(forceRefresh: options['forceRefresh'] == true);
+      return {'accessToken': token.token, 'expiresIn': token.expiresIn};
+    } on GoogleDriveAuthException {
+      return {
+        'error': 'Sign in to Google Drive in jidoujisho first: ッツ Ebook '
+            'Reader tab, sliders button, Google Drive sync.',
+      };
+    } on GoogleDriveException catch (e) {
+      return {'error': e.message};
+    } catch (e) {
+      return {'error': 'Google Drive is unavailable: $e'};
+    }
   }
 
   /// Whether or not using the volume buttons in the Reader should turn the

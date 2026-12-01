@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:collection';
 import 'dart:convert';
 
 import 'package:document_file_save_plus/document_file_save_plus.dart';
@@ -303,11 +304,26 @@ class _ReaderTtuSourcePageState extends BaseSourcePageState<ReaderTtuSourcePage>
         cacheMode: cacheMode,
         supportMultipleWindows: true,
       ),
+      initialUserScripts: UnmodifiableListView([
+        UserScript(
+          source: mediaSource.hostUserScript,
+          injectionTime: UserScriptInjectionTime.AT_DOCUMENT_START,
+        ),
+      ]),
       contextMenu: contextMenu,
       onConsoleMessage: onConsoleMessage,
       onWebViewCreated: (controller) {
         _controller = controller;
         _controllerInitialised = true;
+
+        controller.addJavaScriptHandler(
+          handlerName: 'jidoujishoGoogleToken',
+          callback: (arguments) async =>
+              mediaSource.answerGoogleTokenRequest(
+            pageUrl: await controller.getUrl(),
+            arguments: arguments,
+          ),
+        );
 
         controller.addJavaScriptHandler(
           handlerName: 'blobToBase64Handler',

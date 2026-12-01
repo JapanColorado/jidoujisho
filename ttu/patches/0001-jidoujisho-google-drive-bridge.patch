@@ -1,0 +1,239 @@
+diff --git a/apps/web/src/lib/data/storage/handler/gdrive-handler.ts b/apps/web/src/lib/data/storage/handler/gdrive-handler.ts
+index e61a64aa..8bd45e0e 100644
+--- a/apps/web/src/lib/data/storage/handler/gdrive-handler.ts
++++ b/apps/web/src/lib/data/storage/handler/gdrive-handler.ts
+@@ -15,6 +15,30 @@ import pLimit from 'p-limit';
+ interface GDriveFile extends ExternalFile {
+   thumbnailLink?: string;
+   parents: string[];
++  isAppAuthorized?: boolean;
++  createdTime?: string;
++}
++
++/**
++ * jidoujisho patch: the app reads Drive with the full `drive` scope, so it
++ * sees every copy of a file, while reader.ttsu.app (scope `drive.file`) only
++ * sees the copies its own client created. When names repeat, put the copies
++ * this client did not create (isAppAuthorized false: reader.ttsu.app's)
++ * first, oldest first, so both apps settle on the same folder and files.
++ */
++function preferSharedCopies<T extends { isAppAuthorized?: boolean; createdTime?: string }>(
++  files: T[]
++) {
++  return files.sort((a, b) => {
++    const ownA = a.isAppAuthorized ? 1 : 0;
++    const ownB = b.isAppAuthorized ? 1 : 0;
++
++    if (ownA !== ownB) {
++      return ownA - ownB;
++    }
++
++    return (a.createdTime || '').localeCompare(b.createdTime || '');
++  });
+ }
+ 
+ export class GDriveStorageHandler extends ApiStorageHandler {
+@@ -53,6 +77,10 @@ export class GDriveStorageHandler extends ApiStorageHandler {
+           const title = titles[index];
+           const desanitizedTitle = BaseStorageHandler.desanitizeFilename(title.name);
+ 
++          if (this.titleToId.has(desanitizedTitle)) {
++            continue;
++          }
++
+           this.titleToId.set(desanitizedTitle, title.id);
+           titleIdToName.set(title.id, desanitizedTitle);
+         }
+@@ -119,14 +147,15 @@ export class GDriveStorageHandler extends ApiStorageHandler {
+ 
+     params.append('corpora', 'user');
+     params.append('spaces', 'drive');
+-    params.append('fields', 'files(id)');
++    params.append('fields', 'files(id,isAppAuthorized,createdTime)');
+     params.append(
+       'q',
+       `trashed=false and '${parent}' in parents and mimeType = 'application/vnd.google-apps.folder' and name = "${sanitizedName}"`
+     );
+ 
+-    let titleId: string = (await this.request(`${this.baseFileApiUrl}?${params.toString()}`))
+-      ?.files?.[0]?.id;
++    let titleId: string = preferSharedCopies<GDriveFile>(
++      (await this.request(`${this.baseFileApiUrl}?${params.toString()}`))?.files || []
++    )[0]?.id;
+ 
+     if (!titleId && !readOnly) {
+       const body = JSON.stringify({
+@@ -187,7 +216,7 @@ export class GDriveStorageHandler extends ApiStorageHandler {
+         'files(id,name)'
+       );
+ 
+-      for (let index = 0, { length } = rootFiles; index < length; index += 1) {
++      for (let index = rootFiles.length - 1; index >= 0; index -= 1) {
+         const rootFile = rootFiles[index];
+ 
+         this.setRootFile(rootFile.name, rootFile);
+@@ -285,7 +314,7 @@ export class GDriveStorageHandler extends ApiStorageHandler {
+     const params = new URLSearchParams();
+     params.append('corpora', 'user');
+     params.append('spaces', 'drive');
+-    params.append('fields', fields);
++    params.append('fields', fields.replace('files(', 'files(isAppAuthorized,createdTime,'));
+     params.append('q', query);
+ 
+     if (pageToken) {
+@@ -302,7 +331,7 @@ export class GDriveStorageHandler extends ApiStorageHandler {
+       }
+     }
+ 
+-    return files;
++    return pageToken ? files : preferSharedCopies(files);
+   }
+ 
+   private groupExternalFiles(remoteFiles: GDriveFile[], titleIdToName: Map<string, string>) {
+diff --git a/apps/web/src/lib/data/storage/host-google-bridge.ts b/apps/web/src/lib/data/storage/host-google-bridge.ts
+new file mode 100644
+index 00000000..c5801fdb
+--- /dev/null
++++ b/apps/web/src/lib/data/storage/host-google-bridge.ts
+@@ -0,0 +1,74 @@
++/**
++ * @license BSD-3-Clause
++ * Copyright (c) 2026, ッツ Reader Authors
++ * All rights reserved.
++ */
++
++/**
++ * jidoujisho patch: inside jidoujisho's WebView, Google Drive access tokens
++ * come from the app's own Google sign-in instead of an OAuth popup, which
++ * Google refuses to run inside a WebView.
++ */
++
++interface HostBridge {
++  callHandler(name: string, ...args: unknown[]): Promise<any>;
++}
++
++export interface HostGoogleToken {
++  accessToken: string;
++  expiresIn: number;
++}
++
++function getBridge(): HostBridge | undefined {
++  const bridge = (window as any).flutter_inappwebview;
++
++  return bridge && typeof bridge.callHandler === 'function' ? bridge : undefined;
++}
++
++export function hasHostGoogleBridge() {
++  return typeof window !== 'undefined' && !!(window as any).__jidoujishoHost;
++}
++
++function whenBridgeReady(): Promise<HostBridge> {
++  const bridge = getBridge();
++
++  if (bridge) {
++    return Promise.resolve(bridge);
++  }
++
++  return new Promise((resolve, reject) => {
++    const timer = window.setTimeout(
++      () => reject(new Error('jidoujisho is not ready yet - try again')),
++      5000
++    );
++
++    window.addEventListener(
++      'flutterInAppWebViewPlatformReady',
++      () => {
++        window.clearTimeout(timer);
++
++        const readyBridge = getBridge();
++
++        if (readyBridge) {
++          resolve(readyBridge);
++        } else {
++          reject(new Error('jidoujisho bridge missing'));
++        }
++      },
++      { once: true }
++    );
++  });
++}
++
++export async function getHostGoogleToken(forceRefresh = false): Promise<HostGoogleToken> {
++  const bridge = await whenBridgeReady();
++  const result = await bridge.callHandler('jidoujishoGoogleToken', { forceRefresh });
++
++  if (!result?.accessToken) {
++    throw new Error(
++      result?.error || 'Sign in to Google Drive in the jidoujisho ttsu settings first'
++    );
++  }
++
++  return { accessToken: result.accessToken, expiresIn: Number(result.expiresIn) || 600 };
++}
+diff --git a/apps/web/src/lib/data/storage/storage-oauth-manager.ts b/apps/web/src/lib/data/storage/storage-oauth-manager.ts
+index be382799..1abe5c01 100644
+--- a/apps/web/src/lib/data/storage/storage-oauth-manager.ts
++++ b/apps/web/src/lib/data/storage/storage-oauth-manager.ts
+@@ -7,6 +7,7 @@
+ import StorageUnlock from '$lib/components/storage-unlock.svelte';
+ import type { BooksDbStorageSource } from '$lib/data/database/books-db/versions/books-db';
+ import { dialogManager } from '$lib/data/dialog-manager';
++import { getHostGoogleToken, hasHostGoogleBridge } from '$lib/data/storage/host-google-bridge';
+ import {
+   gDriveAuthEndpoint,
+   gDriveClientId,
+@@ -83,6 +84,27 @@ export class StorageOAuthManager {
+     oldStorageSource?: BooksDbStorageSource | undefined
+   ): Promise<string | undefined> {
+     const oldToken = storageOAuthTokens.get(storageSourceName);
++
++    if (
++      this.storageType === StorageKey.GDRIVE &&
++      storageSourceName === StorageSourceDefault.GDRIVE_DEFAULT &&
++      hasHostGoogleBridge()
++    ) {
++      if (oldToken && oldToken.expiration > Date.now()) {
++        return oldToken.accessToken;
++      }
++
++      const hostToken = await getHostGoogleToken();
++
++      storageOAuthTokens.set(storageSourceName, {
++        accessToken: hostToken.accessToken,
++        expiration: Date.now() + hostToken.expiresIn * 1000,
++        scope: ''
++      });
++
++      return hostToken.accessToken;
++    }
++
+     const shallUnlock = !oldToken || askForStorageUnlock;
+ 
+     if (!oldToken || this.storageSourceName !== storageSourceName) {
+diff --git a/apps/web/src/lib/data/storage/storage-view.ts b/apps/web/src/lib/data/storage/storage-view.ts
+index 569c2d1d..7fccef40 100644
+--- a/apps/web/src/lib/data/storage/storage-view.ts
++++ b/apps/web/src/lib/data/storage/storage-view.ts
+@@ -16,6 +16,7 @@ import {
+ 
+ import { writableStringLocalStorageSubject } from '$lib/data/internal/writable-string-local-storage-subject';
+ import { writableSubject } from '$lib/functions/svelte/store';
++import { hasHostGoogleBridge } from '$lib/data/storage/host-google-bridge';
+ 
+ interface StorageIcon {
+   d: string;
+@@ -41,10 +42,11 @@ export function isStorageSourceAvailable(
+ 
+     case StorageKey.GDRIVE:
+       hasValidEnvironment =
+-        ((storageSourceManager && storageSourceManager !== StorageSourceDefault.GDRIVE_DEFAULT) ||
++        (((storageSourceManager && storageSourceManager !== StorageSourceDefault.GDRIVE_DEFAULT) ||
+           gDriveClientId) &&
+-        gDriveAuthEndpoint &&
+-        gDriveScope;
++          gDriveAuthEndpoint &&
++          gDriveScope) ||
++        (storageSourceManager === StorageSourceDefault.GDRIVE_DEFAULT && hasHostGoogleBridge());
+       break;
+ 
+     case StorageKey.ONEDRIVE:

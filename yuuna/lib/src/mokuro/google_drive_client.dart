@@ -374,6 +374,22 @@ class GoogleDriveClient extends ChangeNotifier {
     return _tokenFuture ??= _fetchToken().whenComplete(() => _tokenFuture = null);
   }
 
+  /// An access token for code outside this client, such as the bundled
+  /// ッツ reader's own Drive sync, with how many seconds it stays usable.
+  /// [forceRefresh] drops the cached token first (after a 401). Throws a
+  /// [GoogleDriveAuthException] when the user has to sign in.
+  Future<({String token, int expiresIn})> accessToken({
+    bool forceRefresh = false,
+  }) async {
+    if (forceRefresh) {
+      await _dropToken();
+    }
+    final token = await _token();
+    final age = DateTime.now().difference(_tokenAt ?? DateTime.now());
+    final left = const Duration(minutes: 40) - age;
+    return (token: token, expiresIn: left.inSeconds.clamp(60, 2400));
+  }
+
   Future<String> _fetchToken() async {
     await initialise();
     if (!_signedIn) {

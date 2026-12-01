@@ -23,33 +23,48 @@
     <link rel="manifest" href="/manifest.webmanifest" />
     <meta name="theme-color" content="#37474f" />
     <link rel="mask-icon" href="/safari-pinned-tab.svg" color="#37474f" />
-    
-		<link rel="modulepreload" href="/_app/immutable/entry/start.CHDq2nI-.js">
-		<link rel="modulepreload" href="/_app/immutable/chunks/FiwP8YIn.js">
-		<link rel="modulepreload" href="/_app/immutable/chunks/C6jw9GLa.js">
-		<link rel="modulepreload" href="/_app/immutable/entry/app.TqubV9-W.js">
-		<link rel="modulepreload" href="/_app/immutable/chunks/IHki7fMi.js">
+    <link href="/_app/immutable/entry/start.Cvy9I5ll.js" rel="modulepreload">
+		<link href="/_app/immutable/chunks/UF_b51SU.js" rel="modulepreload">
+		<link href="/_app/immutable/chunks/C6jw9GLa.js" rel="modulepreload">
+		<link href="/_app/immutable/entry/app.qhWkMQMo.js" rel="modulepreload">
+		<link href="/_app/immutable/chunks/IHki7fMi.js" rel="modulepreload">
+		<link href="/_app/immutable/nodes/0.CbjCN_ib.js" rel="modulepreload">
+		<link href="/_app/immutable/chunks/D0QH3NT1.js" rel="modulepreload">
+		<link href="/_app/immutable/chunks/DdiJXcT2.js" rel="modulepreload">
+		<link href="/_app/immutable/chunks/DAsXJTJX.js" rel="modulepreload">
+		<link href="/_app/immutable/chunks/CgU5AtxT.js" rel="modulepreload">
+		<link href="/_app/immutable/chunks/BmJ2ggO9.js" rel="modulepreload">
+		<link href="/_app/immutable/chunks/CMji_0Fv.js" rel="modulepreload">
+		
+		<link href="/_app/immutable/assets/store.DSYxDnGY.css" rel="stylesheet">
+		<link href="/_app/immutable/assets/0.CxmYFra-.css" rel="stylesheet">
   </head>
   <body class="h-full w-full break-words font-sans">
     <div class="h-full w-full">
 			<script>
 				{
-					__sveltekit_1t9r5wz = {
+					__sveltekit_1qkkvjs = {
 						base: ""
 					};
 
 					const element = document.currentScript.parentElement;
 
 					Promise.all([
-						import("/_app/immutable/entry/start.CHDq2nI-.js"),
-						import("/_app/immutable/entry/app.TqubV9-W.js")
+						import("/_app/immutable/entry/start.Cvy9I5ll.js"),
+						import("/_app/immutable/entry/app.qhWkMQMo.js")
 					]).then(([kit, app]) => {
 						kit.start(app, element);
 					});
 
 					if ('serviceWorker' in navigator) {
+						const script_url = '/service-worker.js';
+						const policy = globalThis?.window?.trustedTypes?.createPolicy(
+							'sveltekit-trusted-url',
+							{ createScriptURL(url) { return url; } }
+						);
+						const sanitised = policy?.createScriptURL(script_url) ?? script_url;
 						addEventListener('load', function () {
-							navigator.serviceWorker.register('/service-worker.js');
+							navigator.serviceWorker.register(sanitised);
 						});
 					}
 				}
