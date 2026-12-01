@@ -102,7 +102,7 @@
 * 🃏 **Export flashcards to AnkiDroid**, complete with image and audio of the current context
 * 📺 **Watch videos or listen to audio with subtitles** from local device storage, YouTube or stream from a Jellyfin library or a direct URL
 * 📚 Read books anywhere and offline, via an **embedded, self-hosted ッツ Ebook Reader**
-* 🖼️ Read and mine manga pre-processed with **Mokuro**, and export or crop the current image
+* 🖼️ Read and mine manga processed with **Mokuro** in a native reader: browse and download from [catalog.mokuro.moe](https://catalog.mokuro.moe) or your Google Drive, tap any text to look it up, and sync progress with [reader.mokuro.app](https://reader.mokuro.app)
 * 🕸️ **WebSocket support** allows convenient use alongside texthookers for visual novels, games and more
 * 🎶 Get lyrics and easily make **dictionary lookups for the current playing song** in your music app
 * 🤖 **Interact with ChatGPT** in your target language to get grammar information, example sentences and more 
@@ -151,7 +151,7 @@ Please note that the development of the app switches between changes being imple
 - If you wish to use external subtitles, they may be in **SRT, ASS or SSA format** and you may import them during playback through the menu. You may switch between different audio and subtitle tracks. Image-based subtitles such as PGS are not currently supported.
 - **Closed captions** and **auto-generated captions** are available when watching YouTube videos. <b><a href="https://www.youtube.com/watch?v=mZ0sJQC8qkE">Here is a fair sample of</a> <a href="https://www.youtube.com/watch?v=X9zw0QF12Kc">YouTube videos with such subtitles</a> <a href="https://www.youtube.com/watch?v=t1yXDcuwzpY">showcasing some very practical application use cases.</a></b> **Users are strongly advised not to use automatic captions if they cannot reliably discern their correctness.**
 - **ッツ Ebook Reader** allows reading of books in **EPUB or HTMLZ** format.
-- **Mokuro volumes** must be in HTML format, and have images in the relative directory.
+- **Mokuro volumes** are `.cbz`/`.zip` archives of page images with their `.mokuro` OCR file (beside the archive or inside it), the format current mokuro, reader.mokuro.app and mokuro-bunko catalogs use. Progress syncs with reader.mokuro.app through its `mokuro-reader/` folder in Google Drive.
 - **Make sure your Android WebView is updated before use**. This will resolve common issues that may occur with ッツ Ebook Reader or Mokuro.
 - Users may import <b><a href="https://foosoft.net/projects/yomichan/">Yomichan</a></b> / <b><a href="https://yomitan.wiki/">Yomitan</a></b> dictionaries for Japanese, <b><a href="https://drive.google.com/drive/folders/1tTdLppnqMfVC5otPlX_cs4ixlIgjv_lH">some can be found here</a></b>. Modern `structured-content` archives (including <b><a href="https://jitendex.org/">Jitendex</a></b>) are supported — POS / misc / field / dialect chips, sense notes, examples and cross-references all render natively. Imports are batched into Isar via `putAllSync` so even ~200k-entry archives like Jitendex finish in well under a minute on a current-gen phone.
 - Other supported formats include <b><a href="https://legacy.migaku.io/tools-guides/migaku-dictionary/manual/">Migaku</a></b> and <b><a href="http://lingvo.helpmax.net/en/troubleshooting/dsl-compiler/dsl-dictionary-structure/">DSL</b></a> dictionaries. 
@@ -163,7 +163,7 @@ A primer on the basics of the application is as follows.
 * 📲 <a href="https://github.com/arianneorpilla/jidoujisho/releases/"/>**Download and install the latest release**</a> onto your Android device
 * ⏯️ Watch a video with the *Player* selecting from your **local media library** or **picking a YouTube video**
 * 📚 Start a novel with the *Reader* to launch ッツ Ebook Reader to read an **EPUB** or **HTMLZ** file
-* 🖼️ Read pre-processed manga in HTML with the **Mokuro** media source
+* 🖼️ Read manga with the **Mokuro** media source: download from the catalog or Google Drive, or import `.cbz` + `.mokuro`
 * 📋 **Tap a word** for instant dictionary lookups, and open the **Card Creator** or use **Instant Export**
 * ❎ You can dismiss dictionary popups by **swiping horizontally, using a volume button or tapping on the current selection**
 * ↕️ **You may swipe vertically in the player to open the transcript** in the player, and pick a time or read subtitles

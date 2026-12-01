@@ -1,9 +1,7 @@
 import 'dart:io';
 
-import 'package:filesystem_picker/filesystem_picker.dart';
+import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
-import 'package:flutter_cache_manager/flutter_cache_manager.dart';
-import 'package:flutter_inappwebview/flutter_inappwebview.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:fluttertoast/fluttertoast.dart';
 import 'package:intl/intl.dart';
@@ -13,20 +11,22 @@ import 'package:path_provider/path_provider.dart';
 import 'package:subtitle/subtitle.dart';
 import 'package:yuuna/media.dart';
 import 'package:yuuna/models.dart';
+import 'package:yuuna/mokuro.dart';
 import 'package:yuuna/pages.dart';
 import 'package:yuuna/utils.dart';
-import 'package:path/path.dart' as path;
-import 'package:collection/collection.dart';
 
-/// A media source that allows the user to read manga processed by Mokuro.
+/// A media source for manga processed by mokuro: browse and download volumes
+/// from a mokuro-bunko catalog (catalog.mokuro.moe) or the user's Google
+/// Drive, read them natively with tap-to-look-up on the OCR text, and sync
+/// reading progress with reader.mokuro.app.
 class ReaderMokuroSource extends ReaderMediaSource {
   /// Define this media source.
   ReaderMokuroSource._privateConstructor()
       : super(
           uniqueKey: 'reader_mokuro',
           sourceName: 'Mokuro',
-          description:
-              'Read manga volumes pre-processed as a single HTML file via Mokuro.',
+          description: 'Read manga from catalog.mokuro.moe or Google Drive '
+              'with tap-to-look-up text, synced with reader.mokuro.app.',
           icon: Icons.dashboard_outlined,
           implementsSearch: false,
           implementsHistory: true,
@@ -39,26 +39,62 @@ class ReaderMokuroSource extends ReaderMediaSource {
   static final ReaderMokuroSource _instance =
       ReaderMokuroSource._privateConstructor();
 
+  /// Prefix of the [MediaItem.mediaIdentifier] of a library volume.
+  static const String identifierPrefix = 'mokuro://';
+
   @override
   double get aspectRatio => 257 / 364;
 
-  /// Generate a media item given required parameters.
-  MediaItem generateMediaItem({
-    required String title,
-    required String imageUrl,
-    required String url,
-    required int pageCount,
-  }) {
+  @override
+  Future<void> prepareResources() async {
+    await MokuroLibrary.instance.initialise();
+    await MokuroVolumeDataStore.instance.initialise();
+    await MokuroReaderSettings.instance.initialise();
+    // Restores the Google session and syncs in the background; never block
+    // app start-up on the network.
+    MokuroSyncService.instance.initialise();
+  }
+
+  /// The library volume a history item refers to, if it is still on the
+  /// device.
+  LocalMokuroVolume? volumeForItem(MediaItem? item) {
+    if (item == null || !item.mediaIdentifier.startsWith(identifierPrefix)) {
+      return null;
+    }
+    return MokuroLibrary.instance.volumeByUuid(
+        item.mediaIdentifier.substring(identifierPrefix.length));
+  }
+
+  /// Build the history item for a library volume.
+  MediaItem mediaItemForVolume(LocalMokuroVolume volume) {
+    final progress =
+        MokuroVolumeDataStore.instance.progressFor(volume.volumeUuid);
+    final cover = MokuroLibrary.instance.coverFile(volume);
     return MediaItem(
-      mediaIdentifier: url,
-      imageUrl: imageUrl,
-      title: title,
-      position: 0,
-      duration: pageCount,
+      mediaIdentifier: '$identifierPrefix${volume.volumeUuid}',
+      title: volume.volumeTitle,
+      author: volume.seriesTitle,
+      imageUrl: cover?.uri.toString(),
+      position: progress?.page ?? 0,
+      duration: volume.pageCount,
       mediaTypeIdentifier: mediaType.uniqueKey,
       mediaSourceIdentifier: uniqueKey,
       canDelete: true,
-      canEdit: true,
+      canEdit: false,
+    );
+  }
+
+  /// Open a downloaded volume in the reader.
+  Future<void> openVolume({
+    required BuildContext context,
+    required WidgetRef ref,
+    required LocalMokuroVolume volume,
+  }) async {
+    final appModel = ref.read(appProvider);
+    await appModel.openMedia(
+      ref: ref,
+      mediaSource: this,
+      item: mediaItemForVolume(volume),
     );
   }
 
@@ -68,22 +104,27 @@ class ReaderMokuroSource extends ReaderMediaSource {
     required WidgetRef ref,
     required AppModel appModel,
   }) async {
-    showDialog(
-      context: context,
-      builder: (context) => const MokuroCatalogDialogPage(),
+    await Navigator.of(context).push(
+      MaterialPageRoute(builder: (context) => const MokuroCatalogPage()),
     );
   }
 
   @override
-  BaseSourcePage buildLaunchPage({
-    MediaItem? item,
-  }) {
-    return MokuroCatalogBrowsePage(item: item, catalog: null);
+  BaseSourcePage buildLaunchPage({MediaItem? item}) {
+    return MokuroReaderPage(item: item);
   }
 
   @override
   BasePage buildHistoryPage({MediaItem? item}) {
-    return const ReaderMokuroHistoryPage();
+    return const MokuroLibraryPage();
+  }
+
+  @override
+  Future<void> onMediaItemClear(MediaItem item) async {
+    final volume = volumeForItem(item);
+    if (volume != null) {
+      await MokuroLibrary.instance.deleteVolume(volume.volumeUuid);
+    }
   }
 
   @override
@@ -92,333 +133,120 @@ class ReaderMokuroSource extends ReaderMediaSource {
     required WidgetRef ref,
     required AppModel appModel,
   }) {
+    final size = Theme.of(context).textTheme.titleLarge?.fontSize;
     return [
-      buildTweaksButton(context: context, ref: ref, appModel: appModel),
-      buildCatalogButton(context: context, ref: ref, appModel: appModel),
-      buildOpenLinkButton(context: context, ref: ref, appModel: appModel),
-      buildPickFileButton(context: context, ref: ref, appModel: appModel),
+      FloatingSearchBarAction(
+        child: JidoujishoIconButton(
+          size: size,
+          tooltip: 'Reader settings',
+          icon: Icons.tune,
+          onTap: () => showDialog(
+            context: context,
+            builder: (context) => const MokuroSettingsDialogPage(),
+          ),
+        ),
+      ),
+      FloatingSearchBarAction(
+        child: JidoujishoIconButton(
+          size: size,
+          tooltip: 'Google Drive library',
+          icon: Icons.add_to_drive,
+          onTap: () => Navigator.of(context).push(
+            MaterialPageRoute(builder: (context) => const MokuroDrivePage()),
+          ),
+        ),
+      ),
+      FloatingSearchBarAction(
+        child: JidoujishoIconButton(
+          size: size,
+          tooltip: 'Browse catalog',
+          icon: Icons.travel_explore,
+          onTap: () => Navigator.of(context).push(
+            MaterialPageRoute(builder: (context) => const MokuroCatalogPage()),
+          ),
+        ),
+      ),
+      FloatingSearchBarAction(
+        child: JidoujishoIconButton(
+          size: size,
+          tooltip: 'Import .cbz / .zip',
+          icon: Icons.upload_file,
+          onTap: () => importFromDevice(context: context),
+        ),
+      ),
     ];
   }
 
-  /// Tweaks bar action.
-  Widget buildTweaksButton(
-      {required BuildContext context,
-      required WidgetRef ref,
-      required AppModel appModel}) {
-    return FloatingSearchBarAction(
-      child: JidoujishoIconButton(
-        size: Theme.of(context).textTheme.titleLarge?.fontSize,
-        tooltip: t.tweaks,
-        icon: Icons.tune,
-        onTap: () {
-          showDialog(
-            context: context,
-            builder: (context) => const MokuroSettingsDialogPage(),
-          );
-        },
-      ),
+  /// Import volumes from device storage: pick one or more `.cbz`/`.zip`
+  /// archives and, optionally, their `.mokuro` files (matched by name).
+  Future<void> importFromDevice({required BuildContext context}) async {
+    final result = await FilePicker.platform.pickFiles(
+      allowMultiple: true,
+      type: FileType.any,
+      dialogTitle: 'Pick .cbz/.zip volumes and their .mokuro files',
     );
-  }
-
-  /// Menu bar action.
-  Widget buildCatalogButton(
-      {required BuildContext context,
-      required WidgetRef ref,
-      required AppModel appModel}) {
-    return FloatingSearchBarAction(
-      child: JidoujishoIconButton(
-        size: Theme.of(context).textTheme.titleLarge?.fontSize,
-        tooltip: t.catalogs,
-        icon: Icons.collections_bookmark,
-        onTap: () async {
-          showDialog(
-            context: context,
-            builder: (context) => const MokuroCatalogDialogPage(),
-          );
-        },
-      ),
-    );
-  }
-
-  /// Menu bar action.
-  Widget buildOpenLinkButton(
-      {required BuildContext context,
-      required WidgetRef ref,
-      required AppModel appModel}) {
-    final navigator = Navigator.of(context);
-    return FloatingSearchBarAction(
-      child: JidoujishoIconButton(
-        size: Theme.of(context).textTheme.titleLarge?.fontSize,
-        tooltip: t.open_url,
-        icon: Icons.add_link,
-        onTap: () async {
-          await showDialog(
-            context: context,
-            builder: (context) => MokuroLinkDialogPage(
-              onRead: (url) async {
-                await Navigator.of(context).push(
-                  MaterialPageRoute(
-                    builder: (context) => MokuroCatalogBrowsePage(
-                      item: null,
-                      catalog: MokuroCatalog(
-                        name: '',
-                        url: url.toString(),
-                        order: -1,
-                      ),
-                    ),
-                  ),
-                );
-
-                navigator.pop();
-              },
-            ),
-          );
-        },
-      ),
-    );
-  }
-
-  /// Menu bar action.
-  Widget buildPickFileButton(
-      {required BuildContext context,
-      required WidgetRef ref,
-      required AppModel appModel}) {
-    return FloatingSearchBarAction(
-      child: JidoujishoIconButton(
-        size: Theme.of(context).textTheme.titleLarge?.fontSize,
-        tooltip: t.pick_file,
-        icon: Icons.upload_file,
-        onTap: () async {
-          launchFilePicker(
-            context: context,
-            ref: ref,
-            appModel: appModel,
-          );
-        },
-      ),
-    );
-  }
-
-  /// Launches a file picker and opens a media
-  void launchFilePicker(
-      {required BuildContext context,
-      required WidgetRef ref,
-      required AppModel appModel}) async {
-    List<Directory> rootDirectories =
-        await appModel.getFilePickerDirectoriesForMediaType(mediaType);
-
-    List<String> usedFiles = appModel
-        .getMediaSourceHistory(mediaSource: this)
-        .map((item) => item.mediaIdentifier)
-        .map((e) => e.replaceAll('file://', ''))
-        .toList();
-
-    Iterable<String>? filePaths;
-    if (context.mounted) {
-      filePaths = await FilesystemPicker.open(
-        allowedExtensions: ['.html'],
-        context: context,
-        rootDirectories: rootDirectories,
-        fsType: FilesystemType.file,
-        title: '',
-        pickText: t.dialog_select,
-        cancelText: t.dialog_cancel,
-        themeData: Theme.of(context),
-        folderIconColor: Theme.of(context).colorScheme.primary,
-        usedFiles: usedFiles,
-        currentActiveFile: appModel.currentMediaItem?.mediaIdentifier,
-      );
-    }
-
-    if (filePaths == null || filePaths.isEmpty) {
+    if (result == null || result.files.isEmpty) {
       return;
     }
 
-    String filePath = filePaths.first;
-    String fileBasename = path.basename(filePath);
-
-    String directory = path.dirname(filePath);
-    String directoryBasename = path.basename(directory);
-
-    String parentDirectory = path.dirname(directory);
-
-    appModel.setLastPickedDirectory(
-      type: ReaderMediaType.instance,
-      directory: Directory(path.dirname(filePath)),
-    );
-
-    HeadlessInAppWebView webView = HeadlessInAppWebView(
-      initialSettings: InAppWebViewSettings(
-        allowFileAccessFromFileURLs: true,
-        allowUniversalAccessFromFileURLs: true,
-      ),
-      initialUrlRequest: URLRequest(
-        url: WebUri(
-            'file://$parentDirectory/${Uri.encodeComponent(directoryBasename)}/${Uri.encodeComponent(fileBasename)}'),
-      ),
-      onLoadStop: (controller, url) async {
-        MediaItem? item = await generateMediaItemFromWebView(
-          appModel: appModel,
-          controller: controller,
-        );
-        if (item == null) {
-          Fluttertoast.showToast(msg: t.invalid_mokuro_file);
-        } else {
-          appModel.openMedia(
-            item: item,
-            ref: ref,
-            mediaSource: this,
-          );
-        }
-      },
-    );
-
-    await webView.run();
-  }
-
-  /// Generate a media item given a WebView.
-  Future<MediaItem?> generateMediaItemFromWebView({
-    required AppModel appModel,
-    required InAppWebViewController controller,
-  }) async {
-    String title = await controller.getTitle() ?? '';
-    Uri url = (await controller.getUrl())!..removeFragment();
-
-    MediaItem? item = appModel
-        .getMediaTypeHistory(mediaType: mediaType)
-        .firstWhereOrNull((item) => item.mediaIdentifier == url.toString());
-    if (item != null) {
-      return item;
+    final archives = <File>[];
+    final mokuros = <String, File>{};
+    for (final f in result.files) {
+      final path = f.path;
+      if (path == null) {
+        continue;
+      }
+      final lower = path.toLowerCase();
+      if (lower.endsWith('.cbz') || lower.endsWith('.zip')) {
+        archives.add(File(path));
+      } else if (lower.endsWith('.mokuro')) {
+        mokuros[_stem(path)] = File(path);
+      }
+    }
+    if (archives.isEmpty) {
+      Fluttertoast.showToast(msg: 'Pick at least one .cbz or .zip volume');
+      return;
     }
 
-    if (title.endsWith('| mokuro')) {
-      title = title.replaceAll('| mokuro', '');
+    for (final archive in archives) {
+      final stem = _stem(archive.path);
+      MokuroDownloadManager.instance.enqueue(
+        MokuroDownloadJob(
+          id: 'file:${archive.path}',
+          title: stem,
+          run: (onProgress, cancelToken) async {
+            onProgress(0.1);
+            final volume = await MokuroLibrary.instance.importArchive(
+              archive: archive,
+              mokuroFile: mokuros[stem],
+              origin: MokuroVolumeOrigin.file,
+              sourceRef: archive.path,
+            );
+            await MokuroVolumeDataStore.instance.markVolumeAdded(volume);
+            onProgress(1);
+            return volume;
+          },
+        ),
+      );
     }
-
-    bool isMokuroPage = await controller.evaluateJavascript(
-        source:
-            'document.body.getElementsByClassName("pageContainer").length != 0 && document.getElementById("popupAbout") != null;');
-    if (!isMokuroPage) {
-      return null;
-    }
-
-    int pageCount = await controller.evaluateJavascript(source: '''
-document.body.getElementsByClassName('pageContainer').length
-''');
-
-    String relativeUrl = await controller.evaluateJavascript(source: '''
-var bgImage = document.body.getElementsByClassName('pageContainer')[0].style.backgroundImage;
-bgImage.substring(5, bgImage.length - 2);
-''');
-
-    String imageUrl = getImageUrl(
-      relativeUrl: relativeUrl,
-      mediaIdentifier: url.toString(),
-    );
-
-    return MediaItem(
-      canDelete: true,
-      canEdit: true,
-      title: title,
-      mediaIdentifier: url.toString(),
-      position: 0,
-      duration: pageCount,
-      imageUrl: imageUrl,
-      mediaTypeIdentifier: mediaType.uniqueKey,
-      mediaSourceIdentifier: uniqueKey,
-    );
+    Fluttertoast.showToast(
+        msg: archives.length == 1
+            ? 'Importing ${_stem(archives.first.path)}…'
+            : 'Importing ${archives.length} volumes…');
   }
 
-  /// Given a certain index, return the absolute URL of a Mokuro image.
-  String getImageUrl({
-    required String relativeUrl,
-    required String mediaIdentifier,
-  }) {
-    return Uri.decodeFull(
-        Uri.parse(mediaIdentifier).resolve(relativeUrl).toString());
+  static String _stem(String path) {
+    final name = path.split(Platform.pathSeparator).last;
+    final dot = name.lastIndexOf('.');
+    return dot == -1 ? name : name.substring(0, dot);
   }
 
-  /// Whether or not using the volume buttons in the Reader should turn the
-  /// page.
-  bool get volumePageTurningEnabled {
-    return getPreference<bool>(
-        key: 'volume_page_turning_enabled', defaultValue: true);
-  }
+  /// Whether the volume buttons turn pages.
+  bool get volumePageTurningEnabled =>
+      MokuroReaderSettings.instance.volumeKeysTurnPages;
 
-  /// Toggles the volume page turning option.
-  void toggleVolumePageTurningEnabled() async {
-    await setPreference<bool>(
-      key: 'volume_page_turning_enabled',
-      value: !volumePageTurningEnabled,
-    );
-  }
-
-  /// Controls which direction is up or down for volume button page turning.
-  bool get volumePageTurningInverted {
-    return getPreference<bool>(
-        key: 'volume_page_turning_inverted', defaultValue: false);
-  }
-
-  /// Inverts the current volume button page turning direction preference.
-  void toggleVolumePageTurningInverted() async {
-    await setPreference<bool>(
-      key: 'volume_page_turning_inverted',
-      value: !volumePageTurningInverted,
-    );
-  }
-
-  /// Whether or not to add to extend the webpage beyond the navigation bar.
-  /// This may be helpful for devices that don't have difficulty accessing the
-  /// top bar (i.e. don't have a teardrop notch).
-  bool get extendPageBeyondNavigationBar {
-    return getPreference<bool>(
-        key: 'extend_page_beyond_navbar', defaultValue: false);
-  }
-
-  /// Toggles the extend navbar option.
-  void toggleExtendPageBeyondNavigationBar() async {
-    await setPreference<bool>(
-      key: 'extend_page_beyond_navbar',
-      value: !extendPageBeyondNavigationBar,
-    );
-  }
-
-  /// Whether the reader will highlight words on tap.
-  bool get highlightOnTap {
-    return getPreference<bool>(
-      key: 'highlight_on_tap',
-      defaultValue: true,
-    );
-  }
-
-  /// Toggles whether the reader will highlight words on tap.
-  void toggleHighlightOnTap() async {
-    await setPreference<bool>(
-      key: 'highlight_on_tap',
-      value: !highlightOnTap,
-    );
-  }
-
-  /// Whether the reader will inject dark theme.
-  bool get useDarkTheme {
-    return getPreference<bool>(
-      key: 'use_dark_theme',
-      defaultValue: false,
-    );
-  }
-
-  /// Toggles whether to inject dark mode.
-  void toggleUseDarkTheme() async {
-    await setPreference<bool>(
-      key: 'use_dark_theme',
-      value: !useDarkTheme,
-    );
-  }
-
-  /// If this source is non-null, this will be used as the initial function
-  /// for the image field over the auto enhancement. Extra durations can be
-  /// invoked and defined when initially opening the creator, to call attention
-  /// to multiple durations to be used for image generation.
+  /// The page image to put on a card is passed as [data]: the absolute path
+  /// of the page file on the device.
   @override
   Future<List<NetworkToFileImage>> generateImages({
     required AppModel appModel,
@@ -427,49 +255,21 @@ bgImage.substring(5, bgImage.length - 2);
     SubtitleOptions? options,
     String? data,
   }) async {
-    List<NetworkToFileImage> imageFiles = [];
-    Directory appDirDoc = await getApplicationSupportDirectory();
-    String mokuroPreviewPath = '${appDirDoc.path}/mokuroImagePreview';
-    Directory mokuroPreviewDir = Directory(mokuroPreviewPath);
-    if (mokuroPreviewDir.existsSync()) {
-      mokuroPreviewDir.deleteSync(recursive: true);
+    if (data == null || !File(data).existsSync()) {
+      return [];
     }
-    mokuroPreviewDir.createSync();
 
+    Directory appDirDoc = await getApplicationSupportDirectory();
+    Directory previewDir = Directory('${appDirDoc.path}/mokuroImagePreview');
+    if (previewDir.existsSync()) {
+      previewDir.deleteSync(recursive: true);
+    }
     String timestamp = DateFormat('yyyyMMddTkkmmss').format(DateTime.now());
-    Directory imageDir = Directory('$mokuroPreviewPath/$timestamp');
-    imageDir.createSync();
+    Directory imageDir = Directory('${previewDir.path}/$timestamp')
+      ..createSync(recursive: true);
 
     File file = appModel.getPreviewImageFile(imageDir, 0);
-
-    if (data != null) {
-      if (item.mediaIdentifier.startsWith('file://')) {
-        String absolutePath = Uri.decodeFull(
-            Uri.parse(item.mediaIdentifier.replaceFirst('file://', ''))
-                .resolve(data)
-                .toString());
-
-        File originalFile = File(absolutePath);
-        originalFile.copySync(file.path);
-
-        imageFiles.add(NetworkToFileImage(file: file));
-      } else {
-        String absolutePath = Uri.decodeFull(
-            Uri.parse(item.mediaIdentifier).resolve(data).toString());
-
-        File networkFile =
-            await DefaultCacheManager().getSingleFile(absolutePath);
-        networkFile.copySync(file.path);
-
-        imageFiles.add(
-          NetworkToFileImage(
-            url: data,
-            file: file,
-          ),
-        );
-      }
-    }
-
-    return imageFiles;
+    File(data).copySync(file.path);
+    return [NetworkToFileImage(file: file)];
   }
 }

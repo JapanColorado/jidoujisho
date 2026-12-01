@@ -1,12 +1,13 @@
 name: yuuna
 description: A full-featured immersion language learning suite for mobile.
 publish_to: 'none'
-version: 2.10.0+201
+version: 2.11.0+201
 environment:
   sdk: ">=3.0.0<4.0.0"
   flutter: "^3.13.5"
 
 dependencies:
+  archive: ^3.6.1
   async_zip: ^0.1.0
   audio_service: ^0.18.18
   audio_session: ^0.1.13
@@ -24,6 +25,7 @@ dependencies:
   clipboard: ^3.0.5
   collection:
   copy_with_extension: ^12.0.0
+  crypto: ^3.0.3
   crop_image: ^1.0.4
   dart_mappable: ^4.0.0-dev.1
   device_info_plus: ^10.1.2
@@ -65,6 +67,7 @@ dependencies:
       path: flutter_vlc_player
   fluttertoast: ^8.2.4
   google_fonts: ^6.2.1
+  google_sign_in: ^7.2.0
   hive: ^2.2.3
   hive_flutter: ^1.1.0
   html: ^0.15.4
