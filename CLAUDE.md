@@ -10,27 +10,31 @@ The build chain is pinned under `.toolchain/` (gitignored, ~5 GB) so the host do
 - `.toolchain/android-sdk/` — Android SDK with `platforms;android-36`, `build-tools;36.0.0`, `ndk;27.0.12077973`, `cmake;3.22.1`, `platform-tools`
 - JDK 17 or 21 from the host (`/usr/lib/jvm/java-21-openjdk-amd64` is what `flutter config --jdk-dir` points at)
 
-`yuuna/android/local.properties` hard-codes `flutter.sdk` and `sdk.dir` to those project-scoped paths. Set `PATH`, `ANDROID_HOME`, and `ANDROID_SDK_ROOT` before running anything Flutter:
-
-```bash
-export PATH="$PWD/.toolchain/flutter/bin:$PATH"
-export ANDROID_HOME=$PWD/.toolchain/android-sdk
-export ANDROID_SDK_ROOT=$PWD/.toolchain/android-sdk
-```
+`yuuna/android/local.properties` hard-codes `flutter.sdk` and `sdk.dir` to those project-scoped paths. The root `pixi.toml` sources `scripts/env.sh` on activation, which puts `.toolchain/flutter/bin` and the SDK's `platform-tools` on `PATH` and sets `ANDROID_HOME`/`ANDROID_SDK_ROOT`, so run everything as `pixi run <task>` (or `pixi shell` for raw `flutter` commands).
 
 If `.toolchain/` is missing, see PR #494's `Dockerfile` (root) for the canonical install recipe; bump versions to match `pubspec.lock`.
 
-## Common commands (run from `yuuna/`)
+## Common commands (pixi tasks, run from the repo root)
 
 ```bash
-flutter pub get                                                  # resolve deps; ~10 s
-flutter build apk --release --split-per-abi                      # 3 APKs in build/app/outputs/apk/release/; ~6 min
-flutter build apk --release --target-platform android-arm64      # single-arch, faster
-flutter build apk --debug --target-platform android-arm64        # ~2 min — skips R8/AOT, readable stacktraces
-flutter pub run build_runner build --delete-conflicting-outputs  # regenerate *.g.dart (Isar collections + dart_mappable)
-adb install -r build/app/outputs/flutter-apk/app-arm64-v8a-release.apk
-adb logcat -c && adb shell am start -n app.arianneorpilla.yuuna/.MainActivity && adb logcat -d | grep -E "AndroidRuntime|FATAL"
+pixi run pub-get         # flutter pub get; ~10 s
+pixi run build           # arm64 release APK (flutter build apk --release --target-platform android-arm64)
+pixi run install         # build + adb install -r the release APK
+pixi run run             # install + launch
+pixi run build-debug     # arm64 debug APK; ~2 min — skips R8/AOT, readable stacktraces
+pixi run install-debug   # build + adb install -r the debug APK
+pixi run run-debug       # debug install + launch
+pixi run run-profile     # flutter run --profile hot-deploy (fastest near-release iteration)
+pixi run build-all-abis  # --split-per-abi release APKs for distribution; ~6 min
+pixi run codegen         # build_runner: regenerate *.g.dart (Isar collections + dart_mappable)
+pixi run analyze         # flutter analyze
+pixi run clean           # flutter clean
+
+# Crash check after launching:
+adb logcat -d | grep -E "AndroidRuntime|FATAL"
 ```
+
+`scripts/install.sh [release|debug]` installs the newest matching APK from `yuuna/build/app/outputs/flutter-apk/`.
 
 There is **no test suite** in the repo. CI runs `flutter analyze --no-fatal-infos --no-fatal-warnings` (errors fail the build; the many pre-existing warnings and infos do not) and checks that the committed `*.g.dart` files match a fresh `build_runner` run.
 

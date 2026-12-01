@@ -1,0 +1,29 @@
+[workspace]
+name = "jidoujisho"
+description = "jidoujisho (yuuna) Flutter Android app: build, install and run tasks"
+channels = ["conda-forge"]
+platforms = ["linux-64"]
+
+# Flutter and the Android SDK come from the project-scoped .toolchain/ (see CLAUDE.md);
+# the JDK is the host's (flutter config --jdk-dir).
+[activation]
+scripts = ["scripts/env.sh"]
+
+[tasks]
+pub-get = { cmd = "flutter pub get", cwd = "yuuna", description = "Resolve Dart dependencies" }
+codegen = { cmd = "flutter pub run build_runner build --delete-conflicting-outputs", cwd = "yuuna", description = "Regenerate *.g.dart (Isar collections + dart_mappable)" }
+
+# Build / install / run: release is the default, -debug variants for readable stacktraces.
+# Both are signed with the pinned debug keystore and share the app.arianneorpilla.yuuna appId.
+build = { cmd = "flutter build apk --release --target-platform android-arm64", cwd = "yuuna", description = "Build the arm64 release APK" }
+build-debug = { cmd = "flutter build apk --debug --target-platform android-arm64", cwd = "yuuna", description = "Build the arm64 debug APK" }
+build-all-abis = { cmd = "flutter build apk --release --split-per-abi", cwd = "yuuna", description = "Build per-ABI release APKs for distribution" }
+install = { cmd = "bash scripts/install.sh release", depends-on = ["build"], description = "Build and install the release APK on the connected adb device" }
+install-debug = { cmd = "bash scripts/install.sh debug", depends-on = ["build-debug"], description = "Build and install the debug APK on the connected adb device" }
+run = { cmd = "adb shell am start -n app.arianneorpilla.yuuna/.MainActivity", depends-on = ["install"], description = "Install the release APK and launch it" }
+run-debug = { cmd = "adb shell am start -n app.arianneorpilla.yuuna/.MainActivity", depends-on = ["install-debug"], description = "Install the debug APK and launch it" }
+run-profile = { cmd = "flutter run --profile", cwd = "yuuna", description = "Hot-deploy a profile build to the connected device (fastest near-release iteration)" }
+clean = { cmd = "flutter clean", cwd = "yuuna", description = "Delete Flutter build outputs" }
+
+# Verification (no test suite; analyze has many pre-existing warnings)
+analyze = { cmd = "flutter analyze", cwd = "yuuna", description = "Run the Dart analyzer" }
