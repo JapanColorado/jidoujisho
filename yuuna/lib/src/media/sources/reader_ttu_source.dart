@@ -304,7 +304,10 @@ class ReaderTtuSource extends ReaderMediaSource {
                 finish([]);
                 break;
               case 'error':
-                finish([]);
+                // Not final: the script logs this for a store it could not
+                // read, carries on with an empty list for that store and
+                // still reports "history" at the end.
+                debugPrint('ッツ history: ${message.message}');
                 break;
             }
           }
