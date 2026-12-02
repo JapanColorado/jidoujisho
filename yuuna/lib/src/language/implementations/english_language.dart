@@ -324,7 +324,7 @@ Future<int?> prepareSearchResultsEnglishLanguage(
   unsortedResult.headings.addAll(headings);
 
   late int resultId;
-  database.writeTxnSync(() async {
+  database.writeTxnSync(() {
     database.dictionarySearchResults.deleteBySearchTermSync(searchTerm);
     resultId = database.dictionarySearchResults.putSync(unsortedResult);
   });
@@ -342,7 +342,7 @@ Future<int?> prepareSearchResultsEnglishLanguage(
     headingIds: headingIds,
   );
 
-  database.writeTxnSync(() async {
+  database.writeTxnSync(() {
     resultId = database.dictionarySearchResults.putSync(result);
 
     int countInSameHistory = database.dictionarySearchResults.countSync();

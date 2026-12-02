@@ -1496,6 +1496,7 @@ class AppModel with ChangeNotifier {
       await Future.delayed(const Duration(seconds: 1), () {});
     } finally {
       receivePort.close();
+      alertReceivePort.close();
     }
   }
 
@@ -1545,7 +1546,11 @@ class AppModel with ChangeNotifier {
       sendPort: receivePort.sendPort,
     );
 
-    await compute(deleteDictionariesHelper, params);
+    try {
+      await compute(deleteDictionariesHelper, params);
+    } finally {
+      receivePort.close();
+    }
     await _dictionaryHistory.clear();
 
     if (dictionaryResourceDirectory.existsSync()) {
@@ -1568,7 +1573,11 @@ class AppModel with ChangeNotifier {
       sendPort: receivePort.sendPort,
     );
 
-    await compute(deleteDictionaryHelper, params);
+    try {
+      await compute(deleteDictionaryHelper, params);
+    } finally {
+      receivePort.close();
+    }
     await _dictionaryHistory.clear();
 
     final directory = Directory(
@@ -1624,61 +1633,70 @@ class AppModel with ChangeNotifier {
     int? overrideMaximumTerms,
     bool useCache = true,
   }) async {
-    if (_dictionarySearchCache['$searchTerm/$overrideMaximumTerms'] != null &&
-        useCache) {
-      return _dictionarySearchCache['$searchTerm/$overrideMaximumTerms']!;
-    }
-
     searchTerm = searchTerm.replaceAll('\n', ' ');
     searchTerm = _removeEmoji.clean(searchTerm, ' ', false);
 
     /// Strip lone surrogates that may crash the search.
-    RegExp loneSurrogate = RegExp(
-      '[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?:[^\uD800-\uDBFF]|^)[\uDC00-\uDFFF]',
-    );
-    searchTerm = searchTerm.replaceAll(loneSurrogate, ' ');
+    searchTerm = searchTerm.replaceAll(_loneSurrogate, ' ');
+
+    /// Looked up after cleaning: results are stored under the cleaned term, so
+    /// a term with a newline or an emoji never hit the cache before.
+    final String cacheKey = '$searchTerm/$overrideMaximumTerms';
+    final DictionarySearchResult? cached = _dictionarySearchCache[cacheKey];
+    if (cached != null && useCache) {
+      return cached;
+    }
+
+    if (searchTerm.trim().isEmpty) {
+      return DictionarySearchResult(searchTerm: searchTerm);
+    }
 
     ReceivePort receivePort = ReceivePort();
     receivePort.listen((message) {
       debugPrint(message.toString());
     });
 
-    DictionarySearchParams params = DictionarySearchParams(
-      searchTerm: searchTerm,
-      directoryPath: _databaseDirectory.path,
-      maximumDictionarySearchResults: maximumDictionarySearchResults,
-      maximumDictionaryTermsInResult: overrideMaximumTerms ?? maximumTerms,
-      searchWithWildcards: searchWithWildcards,
-      enabledDictionaryIds: [],
-      sendPort: receivePort.sendPort,
-    );
+    try {
+      DictionarySearchParams params = DictionarySearchParams(
+        searchTerm: searchTerm,
+        directoryPath: _databaseDirectory.path,
+        maximumDictionarySearchResults: maximumDictionarySearchResults,
+        maximumDictionaryTermsInResult: overrideMaximumTerms ?? maximumTerms,
+        searchWithWildcards: searchWithWildcards,
+        enabledDictionaryIds: [],
+        sendPort: receivePort.sendPort,
+      );
 
-    if (params.searchTerm.trim().isEmpty) {
-      return DictionarySearchResult(searchTerm: searchTerm);
-    }
+      /// Searching also persists the result in the database. This is useful for
+      /// dictionary search history, as well as allowing a result to be linked
+      /// to the actual data, rather than duplicating that data within the
+      /// database, which is not ideal for storage purposes.
+      _searchOperation =
+          cancelable.compute(targetLanguage.prepareSearchResults, params);
+      int? id = await _searchOperation?.value;
 
-    /// Searching also persists the result in the database. This is useful for
-    /// dictionary search history, as well as allowing a result to be linked
-    /// to the actual data, rather than duplicating that data within the
-    /// database, which is not ideal for storage purposes.
-    _searchOperation =
-        cancelable.compute(targetLanguage.prepareSearchResults, params);
-    int? id = await _searchOperation?.value;
+      if (id == null) {
+        return DictionarySearchResult(searchTerm: searchTerm);
+      }
 
-    if (id == null) {
-      return DictionarySearchResult(searchTerm: searchTerm);
-    }
+      DictionarySearchResult? result =
+          _database.dictionarySearchResults.getSync(id);
 
-    DictionarySearchResult? result =
-        _database.dictionarySearchResults.getSync(id);
-
-    if (result != null && result.headingIds.isNotEmpty) {
-      _dictionarySearchCache['$searchTerm/$overrideMaximumTerms'] = result;
-      return result;
-    } else {
-      return DictionarySearchResult(searchTerm: searchTerm);
+      if (result != null && result.headingIds.isNotEmpty) {
+        _dictionarySearchCache[cacheKey] = result;
+        return result;
+      } else {
+        return DictionarySearchResult(searchTerm: searchTerm);
+      }
+    } finally {
+      /// An open port is never collected; one leaked per search.
+      receivePort.close();
     }
   }
+
+  static final RegExp _loneSurrogate = RegExp(
+    '[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?:[^\uD800-\uDBFF]|^)[\uDC00-\uDFFF]',
+  );
 
   /// Check if a mapping with a certain name with a different order already
   /// exists.

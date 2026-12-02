@@ -616,7 +616,7 @@ Future<int?> prepareSearchResultsJapaneseLanguage(
   late int resultId;
   unsortedResult.headings.addAll(headings);
 
-  database.writeTxnSync(() async {
+  database.writeTxnSync(() {
     database.dictionarySearchResults.deleteBySearchTermSync(searchTerm);
     resultId = database.dictionarySearchResults.putSync(unsortedResult);
   });
@@ -720,7 +720,7 @@ Future<int?> prepareSearchResultsJapaneseLanguage(
     headingIds: headingIds,
   );
 
-  database.writeTxnSync(() async {
+  database.writeTxnSync(() {
     result.headings.addAll(headings);
     resultId =
         database.dictionarySearchResults.putSync(result, saveLinks: false);
@@ -1745,8 +1745,7 @@ class Deinflector {
     ];
     for (int i = 0; i < results.length; ++i) {
       Deinflection result = results[i];
-      for (NormalizedReason normalizedReason
-          in normalizeReasons(deinflectRules)) {
+      for (NormalizedReason normalizedReason in _normalizedReasons) {
         for (Variant variant in normalizedReason.variants) {
           if ((result.rules != 0 && (result.rules & variant.rulesIn) == 0) ||
               !result.term.endsWith(variant.kanaIn) ||
@@ -1768,6 +1767,11 @@ class Deinflector {
     }
     return results;
   }
+
+  /// The rule table never changes, so it is normalised once per isolate
+  /// rather than for every candidate of every lookup.
+  static final List<NormalizedReason> _normalizedReasons =
+      normalizeReasons(deinflectRules);
 
   /// Sort variants per reason.
   static List<NormalizedReason> normalizeReasons(reasons) {
