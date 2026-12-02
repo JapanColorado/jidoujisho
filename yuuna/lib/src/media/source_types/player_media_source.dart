@@ -127,6 +127,12 @@ abstract class PlayerMediaSource extends MediaSource {
       useCurrentTime = true;
     }
 
+    // No subtitle anywhere, as with a video without captions or one paused
+    // before the first line: there is no time to take a frame from.
+    if (subtitles == null) {
+      return [];
+    }
+
     List<NetworkToFileImage> imageFiles = [];
     Directory appDirDoc = await getApplicationSupportDirectory();
     String playerPreviewPath = '${appDirDoc.path}/playerImagePreview';
@@ -140,7 +146,7 @@ abstract class PlayerMediaSource extends MediaSource {
     Directory imageDir = Directory('$playerPreviewPath/$timestamp');
     imageDir.createSync();
 
-    for (int index = 0; index < subtitles!.length; index++) {
+    for (int index = 0; index < subtitles.length; index++) {
       Subtitle subtitle = subtitles[index];
       File imageFile = appModel.getPreviewImageFile(imageDir, index);
 
@@ -152,7 +158,11 @@ abstract class PlayerMediaSource extends MediaSource {
       int msStart = subtitle.start.inMilliseconds;
       int msEnd = subtitle.end.inMilliseconds;
       int msMean = ((msStart + msEnd) / 2).floor();
-      Duration currentTime = Duration(milliseconds: msMean);
+
+      // A subtitle is on screen at its own time minus the subtitle delay,
+      // which is also what the audio export uses.
+      int msVideo = msMean - (options?.subtitleDelay ?? 0);
+      Duration currentTime = Duration(milliseconds: msVideo < 0 ? 0 : msVideo);
 
       VlcPlayerController playerController = appModel.currentPlayerController!;
       if (useCurrentTime) {
@@ -175,11 +185,11 @@ abstract class PlayerMediaSource extends MediaSource {
 
       String output = await FlutterFFmpegConfig().getLastCommandOutput();
 
-      if (!output.contains('Output file is empty, nothing was encoded')) {
-        while (!imageFile.existsSync()) {
-          await Future.delayed(const Duration(milliseconds: 100));
-        }
-
+      // FFmpeg has exited by now. When it failed for any reason (expired
+      // stream URL, no network) there is no file, and waiting for one to
+      // appear never ended.
+      if (!output.contains('Output file is empty, nothing was encoded') &&
+          imageFile.existsSync()) {
         NetworkToFileImage networkToFileImage =
             NetworkToFileImage(file: imageFile);
 
@@ -247,7 +257,11 @@ abstract class PlayerMediaSource extends MediaSource {
       subtitles ??= [appModel.currentSubtitle.value!];
     }
 
-    Duration adjustedStart = subtitles!.first.start - delay - allowance;
+    if (subtitles == null) {
+      return null;
+    }
+
+    Duration adjustedStart = subtitles.first.start - delay - allowance;
     Duration adjustedEnd = subtitles.last.end - delay + allowance;
     timeStart = JidoujishoTimeFormat.getFfmpegTimestamp(adjustedStart);
     timeEnd = JidoujishoTimeFormat.getFfmpegTimestamp(adjustedEnd);
@@ -267,7 +281,8 @@ abstract class PlayerMediaSource extends MediaSource {
     final FlutterFFmpeg flutterFFmpeg = FlutterFFmpeg();
     await flutterFFmpeg.execute(command);
 
-    return audioFile;
+    // Without this a failed export handed the card a file that isn't there.
+    return audioFile.existsSync() ? audioFile : null;
   }
 
   /// Open the [PlayerSettingsDialogPage].
