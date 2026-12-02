@@ -36,12 +36,20 @@ class _ReaderLyricsPageState<ReaderLyricsPage> extends BaseSourcePageState {
   final JidoujishoSelectableTextController _selectableTextController =
       JidoujishoSelectableTextController();
 
+  StreamSubscription<void>? _overrideSubscription;
+
   @override
   void initState() {
     super.initState();
-    source.overrideStream.listen((_) {
+    _overrideSubscription = source.overrideStream.listen((_) {
       setState(() {});
     });
+  }
+
+  @override
+  void dispose() {
+    _overrideSubscription?.cancel();
+    super.dispose();
   }
 
   @override

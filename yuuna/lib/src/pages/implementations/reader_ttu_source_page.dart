@@ -88,7 +88,9 @@ class _ReaderTtuSourcePageState extends BaseSourcePageState<ReaderTtuSourcePage>
   @override
   void clearDictionaryResult() async {
     super.clearDictionaryResult();
-    unselectWebViewTextSelection(_controller);
+    if (_controllerInitialised) {
+      unselectWebViewTextSelection(_controller);
+    }
   }
 
   @override
@@ -121,7 +123,9 @@ class _ReaderTtuSourcePageState extends BaseSourcePageState<ReaderTtuSourcePage>
       canRequestFocus: true,
       onKey: (data, event) {
         if (ModalRoute.of(context)?.isCurrent ?? false) {
-          if (mediaSource.volumePageTurningEnabled) {
+          // The volume keys can be pressed while the reader is still
+          // loading, before there is a web view to send them to.
+          if (mediaSource.volumePageTurningEnabled && _controllerInitialised) {
             if (isDictionaryShown) {
               clearDictionaryResult();
               unselectWebViewTextSelection(_controller);

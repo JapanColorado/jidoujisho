@@ -49,6 +49,12 @@ class HistoryPlayerPageState<T extends HistoryPlayerPage>
     mediaType.tabRefreshNotifier.addListener(refresh);
   }
 
+  @override
+  void dispose() {
+    mediaType.tabRefreshNotifier.removeListener(refresh);
+    super.dispose();
+  }
+
   /// Refresh the page and respond to history changes.
   void refresh() {
     setState(() {});

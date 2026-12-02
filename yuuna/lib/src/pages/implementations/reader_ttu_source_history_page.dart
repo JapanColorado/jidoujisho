@@ -35,6 +35,14 @@ class _ReaderTtuSourceHistoryPageState<T extends HistoryReaderPage>
   Timer? _timer;
 
   @override
+  void dispose() {
+    // The retry countdown uses `ref`, which throws once the page is gone, so
+    // a timer left running would throw every second from then on.
+    _timer?.cancel();
+    super.dispose();
+  }
+
+  @override
   Widget build(BuildContext context) {
     AsyncValue<TtuAssetsServer> server =
         ref.watch(ttuServerProvider(appModel.targetLanguage));

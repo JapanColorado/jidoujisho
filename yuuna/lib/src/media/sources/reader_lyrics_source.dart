@@ -148,25 +148,23 @@ class ReaderLyricsSource extends ReaderMediaSource {
         url: WebUri(searchUrl),
       ),
       onLoadStop: (controller, uri) async {
-        text = await controller.evaluateJavascript(source: '''
+        try {
+          text = await controller.evaluateJavascript(source: '''
 [...document.getElementsByClassName('ujudUb')].map((e) => {
     return e.innerText;                                                   
 }).join('\\n\\n');
 ''');
 
-        if (text != null && text!.trim().isEmpty) {
-          text = null;
+          if (text != null && text!.trim().isEmpty) {
+            text = null;
+          }
+        } finally {
+          webViewBusy = false;
         }
-
-        webViewBusy = false;
       },
     );
 
-    await webView.run();
-
-    while (webViewBusy) {
-      await Future.delayed(const Duration(milliseconds: 100), () {});
-    }
+    await _runUntilDone(webView, () => webViewBusy);
 
     if (parameters.artist.endsWith(' - Topic') && text == null) {
       return getLyrics(
@@ -191,19 +189,17 @@ class ReaderLyricsSource extends ReaderMediaSource {
               'https://google.com/search?q=$artist+$title+歌詞+site:uta-net.com/song'),
         ),
         onLoadStop: (controller, uri) async {
-          firstResultUrl = await controller.evaluateJavascript(
-              source:
-                  'document.querySelector(".yuRUbf:nth-of-type(1) > a").href');
-
-          googleWebViewBusy = false;
+          try {
+            firstResultUrl = await controller.evaluateJavascript(
+                source:
+                    'document.querySelector(".yuRUbf:nth-of-type(1) > a").href');
+          } finally {
+            googleWebViewBusy = false;
+          }
         },
       );
 
-      await googleWebView.run();
-
-      while (googleWebViewBusy) {
-        await Future.delayed(const Duration(milliseconds: 100), () {});
-      }
+      await _runUntilDone(googleWebView, () => googleWebViewBusy);
 
       if (firstResultUrl != null) {
         bool utanetWebViewBusy = true;
@@ -216,25 +212,23 @@ class ReaderLyricsSource extends ReaderMediaSource {
             url: WebUri(firstResultUrl!),
           ),
           onLoadStop: (controller, uri) async {
-            text = await controller.evaluateJavascript(source: '''
+            try {
+              text = await controller.evaluateJavascript(source: '''
 [...document.getElementsByTagName('h2')].map((e) => e.remove());
 var kashi = document.getElementsByClassName('row kashi')[0];
 kashi.children[0].children[0].innerText;
 ''');
 
-            if (text != null && text!.trim().isEmpty) {
-              text = null;
+              if (text != null && text!.trim().isEmpty) {
+                text = null;
+              }
+            } finally {
+              utanetWebViewBusy = false;
             }
-
-            utanetWebViewBusy = false;
           },
         );
 
-        await utanetWebView.run();
-
-        while (utanetWebViewBusy) {
-          await Future.delayed(const Duration(milliseconds: 100), () {});
-        }
+        await _runUntilDone(utanetWebView, () => utanetWebViewBusy);
       }
     }
 
@@ -254,6 +248,24 @@ kashi.children[0].children[0].innerText;
       includesArtist: artist.isNotEmpty,
       text: text,
     );
+  }
+
+  /// Runs a headless web view until its page has been scraped, then disposes
+  /// of it. Gives up after a while, as a page that never loads (no network)
+  /// never reports a load stop.
+  static Future<void> _runUntilDone(
+    HeadlessInAppWebView webView,
+    bool Function() isBusy,
+  ) async {
+    final Stopwatch stopwatch = Stopwatch()..start();
+    try {
+      await webView.run();
+      while (isBusy() && stopwatch.elapsed < const Duration(seconds: 30)) {
+        await Future.delayed(const Duration(milliseconds: 100), () {});
+      }
+    } finally {
+      await webView.dispose();
+    }
   }
 
   /// Get permissions to get the current playing media.
