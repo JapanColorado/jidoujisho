@@ -63,6 +63,7 @@ class MokuroReaderSettings extends ChangeNotifier {
   Future<void>? _initialising;
   bool _initialised = false;
   Timer? _saveTimer;
+  Future<void>? _saving;
 
   File get _file =>
       File(p.join(MokuroLibrary.instance.root.path, 'settings.json'));
@@ -392,10 +393,16 @@ class MokuroReaderSettings extends ChangeNotifier {
     _saveTimer = Timer(const Duration(milliseconds: 500), saveNow);
   }
 
-  /// Write pending changes to disk now.
-  Future<void> saveNow() async {
+  /// Write pending changes to disk now. Saves run one after another, so two
+  /// overlapping ones never write the same `.tmp` file at once.
+  Future<void> saveNow() {
     _saveTimer?.cancel();
     _saveTimer = null;
+    return _saving =
+        (_saving ?? Future<void>.value()).then((_) => _writeFiles());
+  }
+
+  Future<void> _writeFiles() async {
     if (!_initialised) {
       return;
     }

@@ -66,6 +66,7 @@ class MokuroVolumeDataStore extends ChangeNotifier {
   int _revision = 0;
   int _syncedRevision = 0;
   Timer? _saveTimer;
+  Future<void>? _saving;
   Future<void>? _initialising;
   bool _initialised = false;
 
@@ -419,9 +420,18 @@ class MokuroVolumeDataStore extends ChangeNotifier {
   }
 
   /// Write pending changes to disk now.
-  Future<void> saveNow() async {
+  ///
+  /// Saves run one after another. Two overlapping saves (the timer's and one
+  /// from a sync or the reader closing) would write the same `.tmp` file at
+  /// once, and the first rename could move a half-written file into place.
+  Future<void> saveNow() {
     _saveTimer?.cancel();
     _saveTimer = null;
+    return _saving =
+        (_saving ?? Future<void>.value()).then((_) => _writeFiles());
+  }
+
+  Future<void> _writeFiles() async {
     if (!_initialised) {
       return;
     }
