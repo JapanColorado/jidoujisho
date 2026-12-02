@@ -7,6 +7,7 @@ import 'package:fluttertoast/fluttertoast.dart';
 import 'package:intl/intl.dart';
 import 'package:material_floating_search_bar/material_floating_search_bar.dart';
 import 'package:network_to_file_image/network_to_file_image.dart';
+import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 import 'package:subtitle/subtitle.dart';
 import 'package:yuuna/media.dart';
@@ -208,6 +209,15 @@ class ReaderMokuroSource extends ReaderMediaSource {
       return;
     }
 
+    // The picker hands over copies in the app's cache directory, not the
+    // originals. Once a volume is unpacked into the library its copy (often
+    // hundreds of MB) is dead weight, so remove it. A .mokuro file goes once
+    // every archive that shares its name has been imported.
+    final pendingByStem = <String, int>{};
+    for (final archive in archives) {
+      pendingByStem.update(_stem(archive.path), (n) => n + 1, ifAbsent: () => 1);
+    }
+
     for (final archive in archives) {
       final stem = _stem(archive.path);
       MokuroDownloadManager.instance.enqueue(
@@ -223,6 +233,13 @@ class ReaderMokuroSource extends ReaderMediaSource {
               sourceRef: archive.path,
             );
             await MokuroVolumeDataStore.instance.markVolumeAdded(volume);
+            await _deletePickerCopy(archive);
+            final remaining = (pendingByStem[stem] ?? 1) - 1;
+            pendingByStem[stem] = remaining;
+            final mokuro = mokuros[stem];
+            if (remaining <= 0 && mokuro != null) {
+              await _deletePickerCopy(mokuro);
+            }
             onProgress(1);
             return volume;
           },
@@ -233,6 +250,20 @@ class ReaderMokuroSource extends ReaderMediaSource {
         msg: archives.length == 1
             ? 'Importing ${_stem(archives.first.path)}…'
             : 'Importing ${archives.length} volumes…');
+  }
+
+  /// Delete [file] if it is one of the copies `file_picker` makes under the
+  /// cache directory. Anything else (a real path on storage) is left alone.
+  static Future<void> _deletePickerCopy(File file) async {
+    try {
+      final cache = await getTemporaryDirectory();
+      if (p.isWithin(p.join(cache.path, 'file_picker'), file.path) &&
+          file.existsSync()) {
+        await file.delete();
+      }
+    } catch (e) {
+      debugPrint('Could not remove the picked copy ${file.path}: $e');
+    }
   }
 
   static String _stem(String path) {
