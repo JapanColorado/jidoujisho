@@ -97,7 +97,9 @@ abstract class BaseMediaSearchBarState<T extends BaseMediaSearchBar>
             pageKey: pageKey,
           );
           if (newItems != null && newItems.isNotEmpty) {
-            pagingController?.appendPage(newItems, pageKey);
+            pagingController?.appendPage(newItems, pageKey + 1);
+          } else {
+            pagingController?.appendLastPage([]);
           }
         } catch (e) {
           pagingController?.appendLastPage([]);

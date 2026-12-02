@@ -2956,7 +2956,7 @@ class AppModel with ChangeNotifier {
           .countSync();
 
       if (maximumMediaHistoryItems < countInSameHistory) {
-        int surplus = countInSameHistory - maximumSearchHistoryItems;
+        int surplus = countInSameHistory - maximumMediaHistoryItems;
         _database.mediaItems
             .filter()
             .mediaTypeIdentifierEqualTo(item.mediaTypeIdentifier)
