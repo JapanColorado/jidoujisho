@@ -394,8 +394,7 @@ class _MokuroReaderPageState extends BaseSourcePageState<MokuroReaderPage>
     }
     final whitespaceOffset = searchTerm.length - searchTerm.trimLeft().length;
     final int start =
-        (language.getStartingIndex(text: text, index: index) + whitespaceOffset)
-            .toInt();
+        language.getStartingIndex(text: text, index: index) + whitespaceOffset;
     int length = language.getGuessHighlightLength(searchTerm: searchTerm);
 
     source.setExtraData(
@@ -484,7 +483,10 @@ class _MokuroReaderPageState extends BaseSourcePageState<MokuroReaderPage>
   @override
   Future<void> onSourcePagePop() async {
     _saveProgress();
-    await MokuroSyncService.instance.flush();
+    // Not awaited: the flush saves locally and then does a Drive round trip
+    // (several requests, with retries when offline). Waiting for it here left
+    // the back button dead for seconds. The sync service outlives this page.
+    unawaited(MokuroSyncService.instance.flush());
   }
 
   /// Back closes the popup first, then leaves without a confirmation dialog:
