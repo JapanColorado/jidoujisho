@@ -41,11 +41,16 @@ class _RecursiveDictionaryPageState
   bool _isSearching = false;
   late bool _isCreatorOpen;
 
+  /// Lives as long as the app; kept here so that the listener can be removed
+  /// on dispose, where [ref] is no longer usable.
+  late final ChangeNotifier _searchAgainNotifier;
+
   @override
   void initState() {
     super.initState();
 
     _isCreatorOpen = appModelNoUpdate.isCreatorOpen;
+    _searchAgainNotifier = appModelNoUpdate.dictionarySearchAgainNotifier;
 
     _controller.query = widget.searchTerm;
 
@@ -61,13 +66,14 @@ class _RecursiveDictionaryPageState
         searchTerm: widget.searchTerm,
       );
 
-      appModelNoUpdate.dictionarySearchAgainNotifier.addListener(searchAgain);
+      _searchAgainNotifier.addListener(searchAgain);
       search(widget.searchTerm);
     });
   }
 
   @override
   void dispose() {
+    _searchAgainNotifier.removeListener(searchAgain);
     super.dispose();
   }
 
@@ -164,6 +170,9 @@ class _RecursiveDictionaryPageState
 
   void searchAgain() {
     _result = null;
+    // Without this, search() sees an unchanged query and returns early, so
+    // the results of a deleted dictionary were never replaced.
+    lastQuery = '';
     search(_controller.query);
   }
 
@@ -201,11 +210,18 @@ class _RecursiveDictionaryPageState
     }
 
     try {
-      _result = await appModel.searchDictionary(
+      final DictionarySearchResult result = await appModel.searchDictionary(
         searchTerm: query,
         searchWithWildcards: true,
         overrideMaximumTerms: overrideMaximumTerms,
       );
+
+      // A slower, older search must not replace the result for what is in the
+      // search bar now.
+      if (query != _controller.query) {
+        return;
+      }
+      _result = result;
     } finally {
       if (_result != null) {
         if (query == _controller.query) {

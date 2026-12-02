@@ -44,11 +44,6 @@ class _HomeDictionaryPageState<T extends BaseTabPage> extends BaseTabPageState {
     });
   }
 
-  @override
-  void dispose() {
-    super.dispose();
-  }
-
   bool get shouldPlaceholderBeShown => appModel.dictionaryHistory.isEmpty;
 
   @override
@@ -143,6 +138,9 @@ class _HomeDictionaryPageState<T extends BaseTabPage> extends BaseTabPageState {
 
   void searchAgain() {
     _result = null;
+    // Without this, search() sees an unchanged query and returns early, so
+    // the results of a deleted dictionary were never replaced.
+    lastQuery = '';
     search(mediaType.floatingSearchBarController.query);
   }
 
@@ -180,11 +178,18 @@ class _HomeDictionaryPageState<T extends BaseTabPage> extends BaseTabPageState {
     }
 
     try {
-      _result = await appModel.searchDictionary(
+      final DictionarySearchResult result = await appModel.searchDictionary(
         searchTerm: query,
         searchWithWildcards: true,
         overrideMaximumTerms: overrideMaximumTerms,
       );
+
+      // A slower, older search must not replace the result for what is in the
+      // search bar now.
+      if (query != mediaType.floatingSearchBarController.query) {
+        return;
+      }
+      _result = result;
     } finally {
       if (_result != null) {
         if (query == mediaType.floatingSearchBarController.query) {
