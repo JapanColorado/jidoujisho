@@ -73,9 +73,10 @@ class _ClosedCaptionsIndicatorState
       shortenedLanguageCodes[i] = shortenedLanguageCodes[i].substring(0, 2);
     }
     List<String> autoLanguageCodes = autoLanguages;
-    List<String> shortenedAutoLanguageCodes = languageCodes;
+    List<String> shortenedAutoLanguageCodes = autoLanguageCodes;
     for (int i = 0; i < shortenedAutoLanguageCodes.length; i++) {
-      shortenedLanguageCodes[i] = shortenedLanguageCodes[i].substring(0, 2);
+      shortenedAutoLanguageCodes[i] =
+          shortenedAutoLanguageCodes[i].substring(0, 2);
     }
     String targetLanguage = appModel.targetLanguage.languageCode;
     String appLanguage = appModel.appLocale.languageCode;

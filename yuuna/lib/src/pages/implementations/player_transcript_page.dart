@@ -265,15 +265,23 @@ class _PlayerTranscriptPageState
       return;
     }
 
+    // The index is negative when the transcript was opened before the first
+    // subtitle; the sublists below then threw a RangeError.
     int index = _selectedIndexNotifier.value ?? 0;
+    if (index >= widget.subtitles.length) {
+      index = widget.subtitles.length - 1;
+    }
+    final int before = index < 0 ? 0 : index;
+    final int after = index < 0 ? 0 : index + 1;
+
     List<Subtitle> subtitlesToSearch = reversed
         ? [
-            ...widget.subtitles.sublist(0, index).reversed,
-            ...widget.subtitles.sublist(index + 1).reversed,
+            ...widget.subtitles.sublist(0, before).reversed,
+            ...widget.subtitles.sublist(after).reversed,
           ]
         : [
-            ...widget.subtitles.sublist(index + 1),
-            ...widget.subtitles.sublist(0, index),
+            ...widget.subtitles.sublist(after),
+            ...widget.subtitles.sublist(0, before),
           ];
 
     Subtitle? subtitle = subtitlesToSearch.firstWhereOrNull((subtitle) =>

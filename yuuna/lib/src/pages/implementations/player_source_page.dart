@@ -103,15 +103,25 @@ class _PlayerSourcePageState extends BaseSourcePageState<PlayerSourcePage>
   }
 
   @override
-  void dispose() async {
+  void dispose() {
     _playPauseSubscription?.cancel();
     _seekSubscription?.cancel();
     _rewindSubscription?.cancel();
     _fastForwardSubscription?.cancel();
+    _mediaPauseSubscription?.cancel();
+    _becomingNoisySubscription?.cancel();
+
+    // A pending hide timer would turn the wakelock back on after leaving.
+    _menuHideTimer?.cancel();
+    _notPlayingTimer?.cancel();
 
     WidgetsBinding.instance.removeObserver(this);
 
-    _playerController.dispose();
+    // Leaving while still loading, or after loading failed, means there is
+    // no controller yet.
+    if (_playerControllerAssigned) {
+      _playerController.dispose();
+    }
 
     super.dispose();
   }
@@ -123,7 +133,9 @@ class _PlayerSourcePageState extends BaseSourcePageState<PlayerSourcePage>
         _lifecycleActive = true;
 
         if (!appModel.playerBackgroundPlay) {
-          _session.setActive(true);
+          if (_playerInitialised) {
+            _session.setActive(true);
+          }
         } else {
           appModel.audioHandler?.mediaItem.add(
             appModel.audioHandler?.mediaItem.value?.copyWith.call(
@@ -151,9 +163,12 @@ class _PlayerSourcePageState extends BaseSourcePageState<PlayerSourcePage>
       case AppLifecycleState.inactive:
         _lifecycleActive = false;
         if (!appModel.playerBackgroundPlay) {
-          _session.setActive(false);
+          if (_playerInitialised) {
+            _session.setActive(false);
+          }
         } else {
           if (appModel.showSubtitlesInNotification &&
+              _playerInitialised &&
               _currentSubtitle.value != null) {
             appModel.audioHandler?.mediaItem.add(
               appModel.audioHandler?.mediaItem.value?.copyWith.call(
@@ -179,7 +194,7 @@ class _PlayerSourcePageState extends BaseSourcePageState<PlayerSourcePage>
       case AppLifecycleState.detached:
       case AppLifecycleState.hidden:
         _lifecycleActive = false;
-        if (!appModel.playerBackgroundPlay) {
+        if (!appModel.playerBackgroundPlay && _playerInitialised) {
           _session.setActive(false);
         }
         break;
@@ -222,6 +237,20 @@ class _PlayerSourcePageState extends BaseSourcePageState<PlayerSourcePage>
 
   bool _playerInitialised = false;
 
+  /// Whether [initialisePlayer] has started. It is called from every build
+  /// until the player is ready, and must only run once.
+  bool _playerInitialising = false;
+
+  /// Whether [_playerController] has been assigned.
+  bool _playerControllerAssigned = false;
+
+  StreamSubscription<void>? _mediaPauseSubscription;
+  StreamSubscription<void>? _becomingNoisySubscription;
+
+  /// The position and duration last written to the media history.
+  int? _lastSavedPosition;
+  int? _lastSavedDuration;
+
   late final AudioSession _session;
 
   Duration? _bufferingDuration;
@@ -241,13 +270,18 @@ class _PlayerSourcePageState extends BaseSourcePageState<PlayerSourcePage>
 
   /// This prepares the player for use and sets a lot of initial variables.
   void initialisePlayer() async {
-    if (_playerInitialised) {
+    if (_playerInitialised || _playerInitialising) {
       return;
     }
+    _playerInitialising = true;
 
     await Future.delayed(const Duration(seconds: 1), () {});
 
-    appModel.currentMediaPauseStream.listen((event) {
+    if (!mounted) {
+      return;
+    }
+
+    _mediaPauseSubscription = appModel.currentMediaPauseStream.listen((event) {
       dialogSmartPause();
     });
 
@@ -288,52 +322,61 @@ class _PlayerSourcePageState extends BaseSourcePageState<PlayerSourcePage>
           ),
         ],
       );
-    } catch (e) {
-      if (e is VideoUnavailableException || e is VideoUnplayableException) {
-        if (mounted) {
-          showDialog(
-            barrierDismissible: false,
-            context: context,
-            builder: (context) {
-              return AlertDialog(
-                title: Text(
-                  t.video_unavailable,
-                ),
-                content: Text(
-                  t.video_unavailable_content,
-                  textAlign: TextAlign.justify,
-                ),
-                actions: [
-                  TextButton(
-                    onPressed: () async {
-                      if (mounted) {
-                        Navigator.pop(context);
-                      }
+    } catch (e, stackTrace) {
+      // Nothing can be played without these. Carrying on used to read the
+      // results that were never produced, which threw and left the loading
+      // spinner up for good, whether the cause was an unavailable video, no
+      // network or a video folder that no longer exists.
+      debugPrint('Could not prepare the player: $e\n$stackTrace');
 
-                      await onSourcePagePop();
+      if (mounted) {
+        final bool isLocal = source is PlayerLocalMediaSource;
 
-                      if (mounted) {
-                        Navigator.pop(context, true);
-                      }
-                      await appModel.closeMedia(
-                        ref: ref,
-                        mediaSource: appModel.currentMediaSource!,
-                        item: widget.item,
-                      );
-                    },
-                    child: Text(t.dialog_close),
-                  ),
-                ],
-              );
-            },
-          );
-        } else {
-          rethrow;
-        }
+        showDialog(
+          barrierDismissible: false,
+          context: context,
+          builder: (context) {
+            return AlertDialog(
+              title: Text(
+                isLocal ? t.video_file_error : t.video_unavailable,
+              ),
+              content: Text(
+                isLocal
+                    ? t.video_file_error_content
+                    : t.video_unavailable_content,
+                textAlign: TextAlign.justify,
+              ),
+              actions: [
+                TextButton(
+                  onPressed: () async {
+                    if (mounted) {
+                      Navigator.pop(context);
+                    }
+
+                    await onSourcePagePop();
+
+                    if (mounted) {
+                      Navigator.pop(context, true);
+                    }
+                    await appModel.closeMedia(
+                      ref: ref,
+                      mediaSource: appModel.currentMediaSource!,
+                      item: widget.item,
+                    );
+                  },
+                  child: Text(t.dialog_close),
+                ),
+              ],
+            );
+          },
+        );
       }
+
+      return;
     }
 
     _playerController = futures.elementAt(0) as VlcPlayerController;
+    _playerControllerAssigned = true;
     _subtitleItems = futures.elementAt(1) as List<SubtitleItem>;
     _transcriptBackgroundNotifier.value = appModel.isTranscriptOpaque;
 
@@ -516,7 +559,8 @@ class _PlayerSourcePageState extends BaseSourcePageState<PlayerSourcePage>
     _session = await AudioSession.instance;
     await _session.configure(const AudioSessionConfiguration.music());
 
-    _session.becomingNoisyEventStream.listen((event) async {
+    _becomingNoisySubscription =
+        _session.becomingNoisyEventStream.listen((event) async {
       await _playerController.pause();
       _session.setActive(false);
     });
@@ -671,7 +715,7 @@ class _PlayerSourcePageState extends BaseSourcePageState<PlayerSourcePage>
             _positionNotifier.value >
                 _shadowingSubtitle.value!.end - subtitleDelay + allowance) {
           _playerController.seekTo(
-              _shadowingSubtitle.value!.start + subtitleDelay - allowance);
+              _shadowingSubtitle.value!.start - subtitleDelay - allowance);
 
           _bufferingNotifier.value = true;
         }
@@ -679,11 +723,11 @@ class _PlayerSourcePageState extends BaseSourcePageState<PlayerSourcePage>
 
       if (_listeningSubtitle.value != null) {
         if (_positionNotifier.value <
-                _listeningSubtitle.value!.start +
+                _listeningSubtitle.value!.start -
                     subtitleDelay -
                     const Duration(seconds: 15) ||
             _positionNotifier.value >
-                _listeningSubtitle.value!.end +
+                _listeningSubtitle.value!.end -
                     subtitleDelay +
                     const Duration(seconds: 5)) {
           _listeningSubtitle.value = null;
@@ -806,7 +850,17 @@ class _PlayerSourcePageState extends BaseSourcePageState<PlayerSourcePage>
     widget.item!.position = _positionNotifier.value.inSeconds;
     widget.item!.duration = _durationNotifier.value.inSeconds;
 
+    // This runs on every player tick, several times a second, and the write
+    // is a synchronous database transaction on the UI thread. The stored
+    // values are whole seconds, so only write when one of them has changed.
+    if (widget.item!.position == _lastSavedPosition &&
+        widget.item!.duration == _lastSavedDuration) {
+      return;
+    }
+
     if (widget.item!.position != 0) {
+      _lastSavedPosition = widget.item!.position;
+      _lastSavedDuration = widget.item!.duration;
       appModel.updateMediaItem(widget.item!);
     }
   }
@@ -1357,7 +1411,7 @@ class _PlayerSourcePageState extends BaseSourcePageState<PlayerSourcePage>
           }
 
           if (shadowingSubtitle != null) {
-            duration = shadowingSubtitle.end + subtitleDelay + allowance;
+            duration = shadowingSubtitle.end - subtitleDelay + allowance;
           }
 
           return JidoujishoTimeFormat.getVideoDurationText(duration).trim();
@@ -2030,7 +2084,7 @@ class _PlayerSourcePageState extends BaseSourcePageState<PlayerSourcePage>
           active: appModel.playbackMode == mode,
           action: () {
             appModel.setPlaybackMode(mode);
-            _autoPauseNotifier.value == null;
+            _autoPauseNotifier.value = null;
             refreshSubtitleWidget();
           },
         ),
@@ -2583,7 +2637,7 @@ class _PlayerSourcePageState extends BaseSourcePageState<PlayerSourcePage>
 
       Subtitle? lastSubtitle;
       for (Subtitle subtitle in _subtitleItem.controller.subtitles) {
-        if (_positionNotifier.value < subtitle.start + subtitleDelay) {
+        if (_positionNotifier.value < subtitle.start - subtitleDelay) {
           return lastSubtitle;
         }
 
