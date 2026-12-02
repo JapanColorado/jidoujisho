@@ -73,6 +73,11 @@ class _DictionaryDialogPageState extends BasePageState with ChangeNotifier {
             await appModel.deleteDictionaries();
 
             if (mounted) {
+              // Clearing the collections resets Isar's auto-increment, so the
+              // next import reuses entry ids. Drop the rendered-HTML cache,
+              // which is keyed by entry id, or those entries would show the
+              // deleted dictionary's definitions until the app restarts.
+              ref.invalidate(dictionaryEntryHtmlProvider);
               Navigator.pop(context);
             }
 
