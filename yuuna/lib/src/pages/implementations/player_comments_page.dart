@@ -1,7 +1,6 @@
 import 'dart:ui';
 
 import 'package:cached_network_image/cached_network_image.dart';
-import 'package:collection/collection.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -219,8 +218,14 @@ class _PlayerCommentsPageState extends BaseSourcePageState<PlayerCommentsPage> {
   }) {
     List<InlineSpan> spans = [];
 
-    text.runes.forEachIndexed((index, rune) {
+    // Offsets are counted in UTF-16 code units, which is what substring, the
+    // selection and the language helpers take. The rune count used before is
+    // short by one for every character outside the BMP ahead of the tap.
+    int offset = 0;
+    for (final int rune in text.runes) {
       String character = String.fromCharCode(rune);
+      final int index = offset;
+      offset += character.length;
       spans.add(
         TextSpan(
           text: character,
@@ -238,7 +243,7 @@ class _PlayerCommentsPageState extends BaseSourcePageState<PlayerCommentsPage> {
             },
         ),
       );
-    });
+    }
 
     return spans;
   }

@@ -1,4 +1,3 @@
-import 'package:collection/collection.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:remove_emoji/remove_emoji.dart';
@@ -118,8 +117,14 @@ class _ReaderClipboardPageState<ReaderClipboardPage>
   List<InlineSpan> getSubtitleSpans(String text) {
     List<InlineSpan> spans = [];
 
-    text.runes.forEachIndexed((index, rune) {
+    // Offsets are counted in UTF-16 code units, which is what substring, the
+    // selection and the language helpers take. The rune count used before is
+    // short by one for every character outside the BMP ahead of the tap.
+    int offset = 0;
+    for (final int rune in text.runes) {
       String character = String.fromCharCode(rune);
+      final int index = offset;
+      offset += character.length;
       spans.add(
         TextSpan(
           text: character,
@@ -136,7 +141,7 @@ class _ReaderClipboardPageState<ReaderClipboardPage>
             },
         ),
       );
-    });
+    }
 
     return spans;
   }
