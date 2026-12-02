@@ -92,7 +92,9 @@ class _TtuSyncPanelState extends State<TtuSyncPanel> {
               onChanged: signedIn || enabled
                   ? (value) async {
                       await _source.setDriveSyncEnabled(value: value);
-                      setState(() {});
+                      if (mounted) {
+                        setState(() {});
+                      }
                     }
                   : null,
             ),

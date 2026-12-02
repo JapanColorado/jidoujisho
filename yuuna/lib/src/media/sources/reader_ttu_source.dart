@@ -27,8 +27,12 @@ final ttuServerProvider =
 /// A global [Provider] for getting ッツ Ebook Reader books from IndexedDB.
 final ttuBooksProvider =
     FutureProvider.family<List<MediaItem>, Language>((ref, language) {
+  // Read, not watch: watching re-ran this (a headless WebView reading every
+  // book out of IndexedDB) and flashed the grid to a spinner each time
+  // AppModel notified its listeners for something unrelated. The language is
+  // the family key, and closing the reader invalidates the provider.
   return ReaderTtuSource.instance.getBooksHistory(
-    appModel: ref.watch(appProvider),
+    appModel: ref.read(appProvider),
     language: language,
   );
 });
@@ -254,7 +258,12 @@ class ReaderTtuSource extends ReaderMediaSource {
   }) async {
     int port = getPortForLanguage(appModel.targetLanguage);
 
-    List<MediaItem>? items;
+    final completer = Completer<List<MediaItem>>();
+    void finish(List<MediaItem> items) {
+      if (!completer.isCompleted) {
+        completer.complete(items);
+      }
+    }
 
     HeadlessInAppWebView webView = HeadlessInAppWebView(
       initialUrlRequest: URLRequest(
@@ -271,9 +280,9 @@ class ReaderTtuSource extends ReaderMediaSource {
             switch (messageJson['messageType']) {
               case 'history':
                 try {
-                  items = getItemsFromJson(messageJson, port);
+                  finish(getItemsFromJson(messageJson, port));
                 } catch (error, stack) {
-                  items = [];
+                  finish([]);
                   debugPrint('$error');
                   debugPrint('$stack');
                 }
@@ -292,10 +301,10 @@ class ReaderTtuSource extends ReaderMediaSource {
                           'javascript:window.localStorage.setItem("fontSize", 24)');
                 }
 
-                items = [];
+                finish([]);
                 break;
               case 'error':
-                items = [];
+                finish([]);
                 break;
             }
           }
@@ -305,14 +314,10 @@ class ReaderTtuSource extends ReaderMediaSource {
 
     try {
       await webView.run();
-      while (items == null) {
-        await Future.delayed(const Duration(milliseconds: 500));
-      }
+      return await completer.future;
     } finally {
       await webView.dispose();
     }
-
-    return items!;
   }
 
   /// Fetch the list of history items given JSON from IndexedDB.
@@ -540,111 +545,6 @@ window.__jidoujishoHost = true;
 
   /// Used to fetch JSON for all books in IndexedDB.
   static const String getHistoryJs = '''
-indexedDB.databases().then((databases) => {
-  if (databases.length > 0) {
-    var bookmarkJson = JSON.stringify([]);
-    var dataJson = JSON.stringify([]);
-    var lastItemJson = JSON.stringify([]);
-
-    var blobToBase64 = function(blob) {
-      return new Promise(resolve => {
-        let reader = new FileReader();
-        reader.onload = function() {
-          let dataUrl = reader.result;
-          resolve(dataUrl);
-        };
-        reader.readAsDataURL(blob);
-      });
-    }
-
-    function getAllFromIDBStore(storeName) {
-      return new Promise(
-        function(resolve, reject) {
-          var dbRequest = indexedDB.open("books");
-
-          dbRequest.onerror = function(event) {
-            reject(Error("Error opening DB"));
-          };
-
-          dbRequest.onupgradeneeded = function(event) {
-            reject(Error('Not found'));
-          };
-
-          dbRequest.onsuccess = function(event) {
-            var database = event.target.result;
-
-            try {
-              var transaction = database.transaction([storeName], 'readwrite');
-              var objectStore;
-              try {
-                objectStore = transaction.objectStore(storeName);
-              } catch (e) {
-                reject(Error('Error getting objects'));
-              }
-
-              var objectRequest = objectStore.getAll();
-
-              objectRequest.onerror = function(event) {
-                reject(Error('Error getting objects'));
-              };
-
-              objectRequest.onsuccess = function(event) {
-                if (objectRequest.result) resolve(objectRequest.result);
-                else reject(Error('Objects not found'));
-              }; 
-            } catch (e) {
-              console.log(JSON.stringify({messageType: "error", error: e.name}));
-              reject(Error('Error getting objects'));
-            }
-          };
-        }
-      );
-    }
-
-    async function getTtuData() {
-      try {
-        items = await getAllFromIDBStore("data");
-        await Promise.all(items.map(async (item) => {
-          try {
-            item["coverImage"] = await blobToBase64(item["coverImage"]);
-          } catch (e) {}
-        }));
-        
-        dataJson = JSON.stringify(items);
-      } catch (e) {
-        dataJson = JSON.stringify([]);
-      }
-
-      try {
-        bookmarkJson = JSON.stringify(await getAllFromIDBStore("bookmark"));
-      } catch (e) {
-        bookmarkJson = JSON.stringify([]);
-      }
-      
-      try {
-        lastItemJson = JSON.stringify(await getAllFromIDBStore("lastItem"));
-      } catch (e) {
-        lastItemJson = JSON.stringify([]);
-      }
-
-      console.log(JSON.stringify({messageType: "history", lastItem: lastItemJson, bookmark: bookmarkJson, data: dataJson}));
-    }
-
-    try {
-      getTtuData();
-    } catch (e) {
-      console.log(JSON.stringify({messageType: "history", lastItem: lastItemJson, bookmark: bookmarkJson, data: dataJson}));
-    }
-  } else {
-  
-    console.log(JSON.stringify({messageType: "empty"}));
-    
-  }
-});
-''';
-
-  /// Used to fetch JSON for all books in IndexedDB.
-  static const String get = '''
 indexedDB.databases().then((databases) => {
   if (databases.length > 0) {
     var bookmarkJson = JSON.stringify([]);
