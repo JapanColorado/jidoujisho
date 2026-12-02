@@ -1252,10 +1252,10 @@ class AppModel with ChangeNotifier {
   /// always be guaranteed to have a result, as it is impossible to delete the
   /// default mapping.
   AnkiMapping get lastSelectedMapping {
-    String mappingName = _preferences.get(
-      'last_selected_mapping',
-      defaultValue: mappings.first.label,
-    );
+    // `??` rather than `defaultValue:` so the mappings query only runs when
+    // nothing is saved; a default value is evaluated on every call.
+    String mappingName =
+        _preferences.get('last_selected_mapping') ?? mappings.first.label;
 
     AnkiMapping mapping = _database.ankiMappings
             .where()
@@ -1272,8 +1272,8 @@ class AppModel with ChangeNotifier {
   /// Get the last selected mapping's name from persisted preferences. This is
   /// faster than getting the mapping specifically from the database.
   String get lastSelectedMappingName {
-    String mappingName = _preferences.get('last_selected_mapping',
-        defaultValue: mappings.first.label);
+    String mappingName =
+        _preferences.get('last_selected_mapping') ?? mappings.first.label;
     return mappingName;
   }
 

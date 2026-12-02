@@ -125,7 +125,7 @@ public class MainActivity extends AudioServiceActivity {
         return false;
     }
 
-    private void addNote(String model, String deck, ArrayList<String> fields, ArrayList<String> tags) {
+    private boolean addNote(String model, String deck, ArrayList<String> fields, ArrayList<String> tags) {
         final AddContentApi api = new AddContentApi(context);
 
         long deckId;
@@ -140,11 +140,17 @@ public class MainActivity extends AudioServiceActivity {
         Set<String> allTags = new HashSet<>(Arrays.asList("Yuuna"));
         allTags.addAll(tags);
 
-        api.addNote(modelId, deckId, fields.toArray(new String[fields.size()]), allTags);
+        // AnkiDroid returns null when it could not add the note.
+        Long noteId = api.addNote(modelId, deckId, fields.toArray(new String[fields.size()]), allTags);
+        if (noteId == null) {
+            System.out.println("AnkiDroid did not add the note");
+            return false;
+        }
 
         System.out.println("Added note via flutter_ankidroid_api");
         System.out.println("Model: " + modelId);
         System.out.println("Deck: " + deckId);
+        return true;
     }
 
     @Override
@@ -169,8 +175,11 @@ public class MainActivity extends AudioServiceActivity {
 
                     switch (call.method) {
                         case "addNote":
-                            addNote(model, deck, fields, tags);
-                            result.success("Added note");
+                            if (addNote(model, deck, fields, tags)) {
+                                result.success("Added note");
+                            } else {
+                                result.error("ADD_NOTE_FAILED", "AnkiDroid did not add the note", null);
+                            }
                             break;
                         case "checkForDuplicates":
                             if (mAnkiDroid.shouldRequestPermission()) {

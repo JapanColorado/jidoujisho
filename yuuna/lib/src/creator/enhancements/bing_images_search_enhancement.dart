@@ -93,62 +93,71 @@ class BingImagesSearchEnhancement extends ImageEnhancement {
     HeadlessInAppWebView webView = HeadlessInAppWebView(
         initialUrlRequest: URLRequest(
           url: WebUri(
-            "https://www.bing.com/images/search?q=$searchTerm')",
+            'https://www.bing.com/images/search?q=$searchTerm',
           ),
         ),
         initialSettings: InAppWebViewSettings(blockNetworkImage: true),
         onLoadStop: (controller, uri) async {
-          Directory appDirDoc = await getApplicationSupportDirectory();
-          String bingImagesPath = '${appDirDoc.path}/bingImages';
-          Directory bingImagesDir = Directory(bingImagesPath);
-          if (bingImagesDir.existsSync()) {
-            if (_bingCache.isEmpty) {
-              bingImagesDir.deleteSync(recursive: true);
+          // Always release the wait below, or a page that could not be
+          // parsed left the image field loading for good.
+          try {
+            Directory appDirDoc = await getApplicationSupportDirectory();
+            String bingImagesPath = '${appDirDoc.path}/bingImages';
+            Directory bingImagesDir = Directory(bingImagesPath);
+            if (bingImagesDir.existsSync()) {
+              if (_bingCache.isEmpty) {
+                bingImagesDir.deleteSync(recursive: true);
+              }
             }
-          }
-          bingImagesDir.createSync();
+            bingImagesDir.createSync();
 
-          await Future.delayed(const Duration(milliseconds: 1000), () {});
+            await Future.delayed(const Duration(milliseconds: 1000), () {});
 
-          dom.Document document = parser.parse(await controller.getHtml());
+            dom.Document document = parser.parse(await controller.getHtml());
 
-          List<dom.Element> imgElements =
-              document.getElementsByClassName('iusc');
+            List<dom.Element> imgElements =
+                document.getElementsByClassName('iusc');
 
-          String timestamp =
-              DateFormat('yyyyMMddTkkmmss').format(DateTime.now());
-          Directory imageDir = Directory('$bingImagesPath/$timestamp');
-          imageDir.createSync();
-          for (int i = 0; i < imgElements.length; i++) {
-            Map<dynamic, dynamic> imgMap =
-                jsonDecode(imgElements[i].attributes['m']!);
-            String imageURL = imgMap['turl'];
+            String timestamp =
+                DateFormat('yyyyMMddTkkmmss').format(DateTime.now());
+            Directory imageDir = Directory('$bingImagesPath/$timestamp');
+            imageDir.createSync();
+            for (int i = 0; i < imgElements.length; i++) {
+              Map<dynamic, dynamic> imgMap =
+                  jsonDecode(imgElements[i].attributes['m']!);
+              String imageURL = imgMap['turl'];
 
-            String imagePath = '${imageDir.path}/$i';
-            File imageFile = File(imagePath);
+              String imagePath = '${imageDir.path}/$i';
+              File imageFile = File(imagePath);
 
-            /// Instant export requires a file to already be written to the
-            /// file system.
-            if (i == 0) {
-              File networkFile =
-                  await DefaultCacheManager().getSingleFile(imageURL);
-              networkFile.copySync(imagePath);
+              /// Instant export requires a file to already be written to the
+              /// file system.
+              if (i == 0) {
+                File networkFile =
+                    await DefaultCacheManager().getSingleFile(imageURL);
+                networkFile.copySync(imagePath);
+              }
+              NetworkToFileImage image = NetworkToFileImage(
+                url: imageURL,
+                file: imageFile,
+              );
+
+              images.add(image);
             }
-            NetworkToFileImage image = NetworkToFileImage(
-              url: imageURL,
-              file: imageFile,
-            );
-
-            images.add(image);
+          } finally {
+            webViewBusy = false;
           }
-
-          webViewBusy = false;
         });
 
-    await webView.run();
+    final Stopwatch stopwatch = Stopwatch()..start();
+    try {
+      await webView.run();
 
-    while (webViewBusy) {
-      await Future.delayed(const Duration(milliseconds: 100), () {});
+      while (webViewBusy && stopwatch.elapsed < const Duration(seconds: 30)) {
+        await Future.delayed(const Duration(milliseconds: 100), () {});
+      }
+    } finally {
+      await webView.dispose();
     }
 
     if (images.isNotEmpty) {
