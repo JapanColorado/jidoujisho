@@ -2,7 +2,6 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
-import 'package:collection/collection.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_inappwebview/flutter_inappwebview.dart';
@@ -325,72 +324,91 @@ class ReaderTtuSource extends ReaderMediaSource {
 
     try {
       await webView.run();
-      return await completer.future;
+      // A page that never loads or never logs its result would otherwise
+      // leave the grid on a spinner for good; the grid shows the timeout as
+      // an error instead, and reloads the next time the reader is closed.
+      return await completer.future.timeout(const Duration(seconds: 30));
     } finally {
       await webView.dispose();
     }
   }
 
   /// Fetch the list of history items given JSON from IndexedDB.
+  ///
+  /// A record that cannot be read (a missing id, a number where text is
+  /// expected) is skipped, not allowed to throw: one odd book used to empty
+  /// the whole grid.
   List<MediaItem> getItemsFromJson(Map<String, dynamic> json, int port) {
-    List<Map<String, dynamic>> bookmarks =
-        List<Map<String, dynamic>>.from(jsonDecode(json['bookmark']));
-    List<Map<String, dynamic>> datas =
-        List<Map<String, dynamic>>.from(jsonDecode(json['data']));
-    Map<int, Map<String, dynamic>> bookmarksById =
-        Map<int, Map<String, dynamic>>.fromEntries(
-            bookmarks.map((e) => MapEntry(e['dataId'] as int, e)));
+    final List<dynamic> bookmarks =
+        jsonDecode(json['bookmark'] as String) as List<dynamic>;
+    final List<dynamic> datas =
+        jsonDecode(json['data'] as String) as List<dynamic>;
 
-    List<MapEntry<int, MediaItem>> itemsById = datas.mapIndexed((index, data) {
-      int position = 0;
-      int duration = 1;
-
-      Map<String, dynamic>? bookmark = bookmarksById[data['id']];
-
-      if (bookmark != null) {
-        position = bookmark['exploredCharCount'] as int;
-        double progress = double.parse(bookmark['progress'].toString());
-        if (progress == 0) {
-          duration = 1;
-        } else {
-          duration = position ~/ progress;
-        }
+    final Map<int, Map<String, dynamic>> bookmarksById = {};
+    for (final bookmark in bookmarks) {
+      if (bookmark is Map && bookmark['dataId'] is num) {
+        bookmarksById[(bookmark['dataId'] as num).toInt()] =
+            Map<String, dynamic>.from(bookmark);
       }
+    }
 
-      String id = data['id'].toString();
-      String title = data['title'] as String? ?? ' ';
-      String? base64Image;
+    final List<MapEntry<int, MediaItem>> itemsByLastOpen = [];
+    for (final data in datas) {
       try {
-        Uri.parse(data['coverImage']);
-        base64Image = data['coverImage'];
-      } catch (e) {
-        base64Image = null;
+        if (data is! Map || data['id'] is! num) {
+          continue;
+        }
+        final int dataId = (data['id'] as num).toInt();
+
+        int position = 0;
+        int duration = 1;
+
+        final Map<String, dynamic>? bookmark = bookmarksById[dataId];
+        if (bookmark != null) {
+          position = (bookmark['exploredCharCount'] as num?)?.toInt() ?? 0;
+          final double progress =
+              double.tryParse(bookmark['progress'].toString()) ?? 0;
+          if (progress > 0 && progress.isFinite) {
+            duration = position ~/ progress;
+          }
+          if (duration < 1) {
+            duration = 1;
+          }
+        }
+
+        final String id = dataId.toString();
+        final Object? rawTitle = data['title'];
+        final String title = rawTitle is String ? rawTitle : ' ';
+        final Object? cover = data['coverImage'];
+        final String? base64Image = cover is String ? cover : null;
+        final Object? lastOpen = data['lastBookOpen'];
+
+        itemsByLastOpen.add(
+          MapEntry(
+            lastOpen is num ? lastOpen.toInt() : 0,
+            MediaItem(
+              mediaIdentifier:
+                  'http://localhost:$port/b.html?id=$id&?title=$title',
+              title: title,
+              base64Image: base64Image,
+              mediaTypeIdentifier:
+                  ReaderTtuSource.instance.mediaType.uniqueKey,
+              mediaSourceIdentifier: ReaderTtuSource.instance.uniqueKey,
+              position: position,
+              duration: duration,
+              canDelete: false,
+              canEdit: true,
+            ),
+          ),
+        );
+      } catch (error, stack) {
+        debugPrint('Skipping an unreadable ッツ book record: $error');
+        debugPrint('$stack');
       }
+    }
 
-      return MapEntry(
-        index,
-        MediaItem(
-          mediaIdentifier: 'http://localhost:$port/b.html?id=$id&?title=$title',
-          title: title,
-          base64Image: base64Image,
-          mediaTypeIdentifier: ReaderTtuSource.instance.mediaType.uniqueKey,
-          mediaSourceIdentifier: ReaderTtuSource.instance.uniqueKey,
-          position: position,
-          duration: duration,
-          canDelete: false,
-          canEdit: true,
-        ),
-      );
-    }).toList();
-
-    List<int> lastOpens = datas.mapIndexed((index, data) {
-      return data['lastBookOpen'] as int? ?? 0;
-    }).toList();
-
-    itemsById.sort((a, b) => lastOpens[b.key].compareTo(lastOpens[a.key]));
-    List<MediaItem> itemsByLastOpened = itemsById.map((e) => e.value).toList();
-
-    return itemsByLastOpened;
+    itemsByLastOpen.sort((a, b) => b.key.compareTo(a.key));
+    return itemsByLastOpen.map((e) => e.value).toList();
   }
 
   /// Whether the bundled ッツ reader syncs with reader.ttsu.app through the
