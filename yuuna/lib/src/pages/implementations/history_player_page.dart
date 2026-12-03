@@ -64,7 +64,9 @@ class HistoryPlayerPageState<T extends HistoryPlayerPage>
   Widget build(BuildContext context) {
     List<MediaItem> items = appModel.getMediaTypeHistory(mediaType: mediaType);
 
-    if (shouldPlaceholderBeShown) {
+    // Same test as [shouldPlaceholderBeShown], without running the history
+    // query a second time.
+    if (items.isEmpty) {
       return buildPlaceholder();
     } else {
       return buildHistory(items);
@@ -122,7 +124,10 @@ class HistoryPlayerPageState<T extends HistoryPlayerPage>
           child: AspectRatio(
             aspectRatio: mediaSource.aspectRatio,
             child: FadeInImage(
-              key: UniqueKey(),
+              // Keyed by the item. A UniqueKey here discarded the image's
+              // state on every rebuild of the list, so each thumbnail was
+              // resolved and faded in again.
+              key: ValueKey<String>(item.uniqueKey),
               placeholder: MemoryImage(kTransparentImage),
               imageErrorBuilder: (_, __, ___) {
                 if (item.extraUrl != null) {

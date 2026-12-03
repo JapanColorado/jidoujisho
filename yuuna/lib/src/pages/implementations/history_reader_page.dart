@@ -85,7 +85,8 @@ class HistoryReaderPageState<T extends BaseHistoryPage>
             child: AspectRatio(
               aspectRatio: mediaSource.aspectRatio,
               child: FadeInImage(
-                key: UniqueKey(),
+                // Keyed by the item; see the player history page.
+                key: ValueKey<String>(item.uniqueKey),
                 imageErrorBuilder: (_, __, ___) => const SizedBox.shrink(),
                 placeholder: MemoryImage(kTransparentImage),
                 image: mediaSource.getDisplayThumbnailFromMediaItem(

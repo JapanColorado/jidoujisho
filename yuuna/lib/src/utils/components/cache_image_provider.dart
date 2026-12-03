@@ -9,13 +9,18 @@ import 'package:flutter/material.dart';
 /// https://gist.github.com/darmawan01/9be266df44594ea59f07032e325ffa3b
 class CacheImageProvider extends ImageProvider<CacheImageProvider> {
   /// Make an [ImageProvider] that caches [MemoryImage].
-  CacheImageProvider(this.tag, this.img);
+  ///
+  /// [loadBytes] is only called when the image is not already in the image
+  /// cache under [tag]. Taking the bytes themselves meant every build of
+  /// every thumbnail decoded its base64 again just to make a provider that
+  /// then found the image cached.
+  CacheImageProvider(this.tag, this.loadBytes);
 
   /// The cache id use to get cache.
   final String tag;
 
-  /// The bytes of image to cache.
-  final Uint8List img;
+  /// Produces the bytes of the image to cache.
+  final Uint8List Function() loadBytes;
 
   // Must be `loadImage`: Flutter removed `ImageProvider.load`, so a method
   // named `load` no longer overrides anything and the base class returned a
@@ -35,7 +40,7 @@ class CacheImageProvider extends ImageProvider<CacheImageProvider> {
 
   Future<Codec> _loadAsync(ImageDecoderCallback decode) async {
     // the DefaultCacheManager() encapsulation, it get cache from local storage.
-    final Uint8List bytes = img;
+    final Uint8List bytes = loadBytes();
 
     if (bytes.lengthInBytes == 0) {
       // The file may become available later.

@@ -1,4 +1,5 @@
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
@@ -296,11 +297,15 @@ abstract class MediaSource {
       return MemoryImage(kTransparentImage);
     }
 
-    UriData? data = Uri.parse(item.base64Image!).data;
-    if (data != null) {
+    final String base64Image = item.base64Image!;
+    if (base64Image.startsWith('data:')) {
       /// A cached version of [MemoryImage] so that the image does not reload
-      /// on every revisit
-      return CacheImageProvider(item.uniqueKey, data.contentAsBytes());
+      /// on every revisit. The data URI is only parsed and decoded when the
+      /// image is not cached yet.
+      return CacheImageProvider(
+        item.uniqueKey,
+        () => Uri.parse(base64Image).data?.contentAsBytes() ?? Uint8List(0),
+      );
     } else {
       return MemoryImage(kTransparentImage);
     }
