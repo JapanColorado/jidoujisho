@@ -114,6 +114,9 @@ abstract class MediaSource {
     await _preferences.delete(key);
   }
 
+  /// The keys of every preference stored for this source.
+  Iterable<String> get preferenceKeys => _preferences.keys.whereType<String>();
+
   /// Get the best localisation for the label of this media source. If there
   /// is no localisation, the fallback is [sourceName].
   String getLocalisedSourceName(AppModel appModel) {

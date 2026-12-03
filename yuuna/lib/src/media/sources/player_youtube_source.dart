@@ -335,6 +335,49 @@ class PlayerYoutubeSource extends PlayerMediaSource {
         );
       }
     }
+
+    await _trimSubtitleCache(videoId);
+  }
+
+  /// How many videos keep their subtitles cached.
+  static const int _cachedSubtitleVideos = 30;
+
+  /// Mark [videoId] as the most recently watched and drop the cached
+  /// subtitles of all but the last [_cachedSubtitleVideos] videos.
+  ///
+  /// The cache lives in this source's preference box, which is read into
+  /// memory whole when the app starts, and nothing ever removed an entry:
+  /// every video ever opened kept all of its subtitle tracks there.
+  Future<void> _trimSubtitleCache(String videoId) async {
+    try {
+      const String orderKey = 'subs_cache_order';
+      final List<String> order = [
+        ...?getPreference<List<dynamic>?>(key: orderKey, defaultValue: null)
+            ?.whereType<String>(),
+      ]
+        ..remove(videoId)
+        ..add(videoId);
+      if (order.length > _cachedSubtitleVideos) {
+        order.removeRange(0, order.length - _cachedSubtitleVideos);
+      }
+
+      // Also covers entries cached before the order was kept.
+      final Set<String> keep = order.toSet();
+      for (final String key in preferenceKeys.toList()) {
+        for (final String prefix in const ['subs_cache/', 'subs_meta_cache/']) {
+          if (key.startsWith(prefix) &&
+              !keep.contains(key.substring(prefix.length))) {
+            await deletePreference(key: key);
+          }
+        }
+      }
+
+      await setPreference<List<String>>(key: orderKey, value: order);
+    } catch (error, stack) {
+      // Never let cache upkeep stop a video from opening.
+      debugPrint('$error');
+      debugPrint('$stack');
+    }
   }
 
   @override
