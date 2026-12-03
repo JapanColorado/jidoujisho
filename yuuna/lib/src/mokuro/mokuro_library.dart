@@ -207,23 +207,30 @@ class MokuroLibrary extends ChangeNotifier {
     }
     final file =
         File(p.join(volumeDirectory(volume.volumeUuid).path, 'volume.mokuro'));
-    MokuroVolumeData data;
+    MokuroVolumeData? parsed;
     if (volume.hasOcr && file.existsSync()) {
       final text = await file.readAsString();
-      data = await Isolate.run(() => MokuroVolumeData.parse(text));
-    } else {
-      data = MokuroVolumeData(
-        version: '',
-        title: volume.seriesTitle,
-        titleUuid: volume.seriesUuid,
-        volume: volume.volumeTitle,
-        volumeUuid: volume.volumeUuid,
-        pages: volume.pageFiles
-            .map((f) => MokuroPage(
-                imgWidth: 0, imgHeight: 0, imgPath: f, blocks: const []))
-            .toList(),
-      );
+      final loaded = await Isolate.run(() => MokuroVolumeData.parse(text));
+      // The reader indexes the OCR pages by page file. A .mokuro that does
+      // not have exactly one entry per page (an empty `pages` list was kept
+      // on import) would throw there on the first page, so read such a
+      // volume as image-only instead.
+      if (loaded.pages.length == volume.pageFiles.length) {
+        parsed = loaded;
+      }
     }
+    final MokuroVolumeData data = parsed ??
+        MokuroVolumeData(
+          version: '',
+          title: volume.seriesTitle,
+          titleUuid: volume.seriesUuid,
+          volume: volume.volumeTitle,
+          volumeUuid: volume.volumeUuid,
+          pages: volume.pageFiles
+              .map((f) => MokuroPage(
+                  imgWidth: 0, imgHeight: 0, imgPath: f, blocks: const []))
+              .toList(),
+        );
     _dataCache
       ..clear()
       ..[volume.volumeUuid] = data;
@@ -279,7 +286,9 @@ class MokuroLibrary extends ChangeNotifier {
         origin: origin,
         sourceRef: sourceRef,
         addedOn: DateTime.now(),
-        hasOcr: data != null,
+        // A .mokuro with no pages still names the volume (uuid and titles
+        // for sync) but there is no text in it to look up.
+        hasOcr: data != null && data.pages.isNotEmpty,
       );
 
       final target = volumeDirectory(uuid);

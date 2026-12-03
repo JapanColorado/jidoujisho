@@ -230,7 +230,13 @@ class _MokuroReaderPageState extends BaseSourcePageState<MokuroReaderPage>
         .recordPage(volume: volume, pageIndex: _pageIndex);
     final item = widget.item;
     if (item != null) {
-      item.position = _pageIndex;
+      // The 1-based page, as [ReaderMokuroSource.mediaItemForVolume] builds
+      // it: the history progress bar is position / duration, and a 0-based
+      // index left the last page of a volume looking unfinished.
+      item.position = MokuroVolumeDataStore.instance
+              .progressFor(volume.volumeUuid)
+              ?.page ??
+          _pageIndex + 1;
       item.duration = volume.pageCount;
       appModel.updateMediaItem(item);
     }

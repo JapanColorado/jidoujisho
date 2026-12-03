@@ -64,7 +64,18 @@ class _MokuroDrivePageState extends ConsumerState<MokuroDrivePage> {
     }
   }
 
-  Future<void> _load() async {
+  Future<void>? _loadInFlight;
+
+  /// Load the Drive listing. Signing in during start-up reaches this from
+  /// both [_start] and [_onSyncChange]; the second caller joins the first
+  /// request instead of listing the whole Drive folder again.
+  Future<void> _load() {
+    return _loadInFlight ??= _loadListing().whenComplete(() {
+      _loadInFlight = null;
+    });
+  }
+
+  Future<void> _loadListing() async {
     setState(() {
       _loading = true;
       _error = null;
