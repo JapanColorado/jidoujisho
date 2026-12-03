@@ -313,10 +313,7 @@ class ImmersionKitEnhancement extends Enhancement {
     Directory appDirDoc = await getApplicationSupportDirectory();
     String immersionKitImagePath = '${appDirDoc.path}/immersion_kit';
     Directory immersionKitImageDir = Directory(immersionKitImagePath);
-    if (immersionKitImageDir.existsSync()) {
-      immersionKitImageDir.deleteSync(recursive: true);
-    }
-    immersionKitImageDir.createSync(recursive: true);
+    ScratchFolder.prepare(immersionKitImageDir);
 
     String timestamp = DateFormat('yyyyMMddTkkmmss').format(DateTime.now());
     Directory directory = Directory('${immersionKitImageDir.path}/$timestamp');

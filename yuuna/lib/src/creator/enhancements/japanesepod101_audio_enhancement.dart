@@ -7,6 +7,7 @@ import 'package:kana_kit/kana_kit.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:yuuna/creator.dart';
 import 'package:yuuna/models.dart';
+import 'package:yuuna/utils.dart';
 
 /// An enhancement for fetching audio from JapanesePod101.
 class JapanesePod101AudioEnhancement extends AudioEnhancement {
@@ -86,10 +87,7 @@ class JapanesePod101AudioEnhancement extends AudioEnhancement {
     Directory appDirDoc = await getApplicationSupportDirectory();
     String jpdAudioPath = '${appDirDoc.path}/japanesePod101';
     Directory jpdAudioDir = Directory(jpdAudioPath);
-    if (jpdAudioDir.existsSync()) {
-      jpdAudioDir.deleteSync(recursive: true);
-    }
-    jpdAudioDir.createSync();
+    ScratchFolder.prepare(jpdAudioDir);
 
     late String audioUrl;
 

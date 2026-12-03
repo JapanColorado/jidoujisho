@@ -37,3 +37,4 @@ export 'src/utils/misc/jidoujisho_text_selection.dart';
 export 'src/utils/misc/message_item.dart';
 export 'src/utils/misc/dialog_content.dart';
 export 'src/utils/misc/picker_cache.dart';
+export 'src/utils/misc/scratch_folder.dart';

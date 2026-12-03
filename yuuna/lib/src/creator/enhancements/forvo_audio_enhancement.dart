@@ -9,6 +9,7 @@ import 'package:path_provider/path_provider.dart';
 import 'package:yuuna/creator.dart';
 import 'package:yuuna/language.dart';
 import 'package:yuuna/models.dart';
+import 'package:yuuna/utils.dart';
 import 'package:html/parser.dart' as parser;
 import 'package:html/dom.dart' as dom;
 import 'package:http/http.dart' as http;
@@ -91,12 +92,12 @@ class ForvoAudioEnhancement extends AudioEnhancement {
         Directory appDirDoc = await getApplicationDocumentsDirectory();
         String forvoAudioPath = '${appDirDoc.path}/forvoAudio';
         Directory forvoAudioDir = Directory(forvoAudioPath);
-        if (forvoAudioDir.existsSync()) {
-          forvoAudioDir.deleteSync(recursive: true);
-        }
-        forvoAudioDir.createSync();
+        ScratchFolder.prepare(forvoAudioDir);
 
-        File file = File('$forvoAudioPath/$index.mp3');
+        // A name of its own, so this cannot overwrite the audio of an
+        // earlier choice that the card may still be using.
+        File file = File(
+            '$forvoAudioPath/${DateTime.now().millisecondsSinceEpoch}_$index.mp3');
         File networkFile =
             await DefaultCacheManager().getSingleFile(result.audioUrl);
         networkFile.copySync(file.path);
@@ -122,12 +123,10 @@ class ForvoAudioEnhancement extends AudioEnhancement {
               Directory appDirDoc = await getApplicationDocumentsDirectory();
               String forvoAudioPath = '${appDirDoc.path}/forvoAudio';
               Directory forvoAudioDir = Directory(forvoAudioPath);
-              if (forvoAudioDir.existsSync()) {
-                forvoAudioDir.deleteSync(recursive: true);
-              }
-              forvoAudioDir.createSync();
+              ScratchFolder.prepare(forvoAudioDir);
 
-              File file = File('$forvoAudioPath/$index.mp3');
+              File file = File(
+                  '$forvoAudioPath/${DateTime.now().millisecondsSinceEpoch}_$index.mp3');
               File networkFile = await DefaultCacheManager()
                   .getSingleFile(results[index].audioUrl);
               networkFile.copySync(file.path);
