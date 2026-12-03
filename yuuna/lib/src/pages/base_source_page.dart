@@ -127,52 +127,91 @@ class BaseSourcePageState<T extends BaseSourcePage> extends BasePageState<T> {
   /// Action to perform within the source page upon closing the media.
   Future<void> onSourcePagePop() async {}
 
+  /// Counts the searches started and the times the popup was dismissed, so
+  /// a search can tell whether it is still the one the user is waiting for.
+  int _searchGeneration = 0;
+
+  /// The search under way, if any.
+  Future<bool>? _searchInFlight;
+
   /// Perform a search with a given query and update the dictionary search
   /// result. The [position] parameter determines where the pop-up will
   /// be shown on the screen.
-  Future<void> searchDictionaryResult({
+  ///
+  /// Completes with whether the popup now shows the result for [searchTerm].
+  /// It is false when a newer search took over, the popup was dismissed or
+  /// the page was closed while this one ran: a search for a long word used
+  /// to finish after the search for the next tap and replace its result, or
+  /// bring a dismissed popup back. Callers that go on to adjust the
+  /// highlight should do nothing when it is false.
+  Future<bool> searchDictionaryResult({
     required String searchTerm,
     required JidoujishoPopupPosition position,
     int? overrideMaximumTerms,
-  }) async {
+  }) {
     if (_lastSearchTerm == searchTerm && overrideMaximumTerms == null) {
-      return;
-    } else {
-      _lastSearchTerm = searchTerm;
+      // The same term as the search shown or under way.
+      return _searchInFlight ??
+          Future<bool>.value(mounted && currentResult != null);
     }
 
-    bool notShowMore = overrideMaximumTerms == null;
+    return _searchInFlight = _searchDictionaryResult(
+      searchTerm: searchTerm,
+      position: position,
+      overrideMaximumTerms: overrideMaximumTerms,
+    );
+  }
 
-    overrideMaximumTerms ??= appModel.maximumTerms;
+  Future<bool> _searchDictionaryResult({
+    required String searchTerm,
+    required JidoujishoPopupPosition position,
+    required int? overrideMaximumTerms,
+  }) async {
+    final int generation = ++_searchGeneration;
+    _lastSearchTerm = searchTerm;
 
-    late DictionarySearchResult dictionaryResult;
+    final bool notShowMore = overrideMaximumTerms == null;
+    final int maximumTerms = overrideMaximumTerms ?? appModel.maximumTerms;
+
     _popupPositionNotifier.value = position;
 
     try {
       _isSearchingNotifier.value = true;
 
-      dictionaryResult = await appModel.searchDictionary(
+      final DictionarySearchResult dictionaryResult =
+          await appModel.searchDictionary(
         searchTerm: searchTerm,
         searchWithWildcards: false,
-        overrideMaximumTerms: overrideMaximumTerms,
+        overrideMaximumTerms: maximumTerms,
       );
+      if (!mounted || generation != _searchGeneration) {
+        return false;
+      }
+
       if (notShowMore && resultScrollController.hasClients) {
         resultScrollController
             .jumpTo(resultScrollController.initialScrollOffset);
       }
 
-      _lastSearchTerm = searchTerm;
-
       appModel.addToDictionaryHistory(result: dictionaryResult);
-      _showMore = dictionaryResult.headings.length < overrideMaximumTerms;
+      _showMore = dictionaryResult.headings.length < maximumTerms;
       _dictionaryResultNotifier.value = dictionaryResult;
+      return true;
     } finally {
-      _isSearchingNotifier.value = false;
+      if (generation == _searchGeneration) {
+        _searchInFlight = null;
+        _isSearchingNotifier.value = false;
+      }
     }
   }
 
   /// Hide the dictionary and dispose of the current result.
   void clearDictionaryResult() async {
+    // Abandon a search still under way, so it does not reopen the popup.
+    _searchGeneration++;
+    _searchInFlight = null;
+    _isSearchingNotifier.value = false;
+
     _dictionaryResultNotifier.value = null;
     _popupPositionNotifier.value = null;
     _lastSearchTerm = null;

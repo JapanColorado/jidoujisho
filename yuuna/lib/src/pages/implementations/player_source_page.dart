@@ -2434,7 +2434,11 @@ class _PlayerSourcePageState extends BaseSourcePageState<PlayerSourcePage>
     searchDictionaryResult(
       searchTerm: searchTerm,
       position: JidoujishoPopupPosition.topThreeFourths,
-    ).then((result) {
+    ).then((shown) {
+      if (!shown) {
+        return;
+      }
+
       length = appModel.targetLanguage.getFinalHighlightLength(
         result: currentResult,
         searchTerm: searchTerm,

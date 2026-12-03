@@ -316,7 +316,11 @@ class _PlayerCommentsPageState extends BaseSourcePageState<PlayerCommentsPage> {
       searchDictionaryResult(
         searchTerm: searchTerm,
         position: position,
-      ).then((result) {
+      ).then((shown) {
+        if (!shown) {
+          return;
+        }
+
         length = appModel.targetLanguage.getFinalHighlightLength(
           result: currentResult,
           searchTerm: searchTerm,

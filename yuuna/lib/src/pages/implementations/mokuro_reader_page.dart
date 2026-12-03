@@ -415,11 +415,11 @@ class _MokuroReaderPageState extends BaseSourcePageState<MokuroReaderPage>
       });
     }
 
-    await searchDictionaryResult(
+    final bool shown = await searchDictionaryResult(
       searchTerm: searchTerm,
       position: _popupPosition(global),
     );
-    if (!mounted) {
+    if (!shown || !mounted) {
       return;
     }
 

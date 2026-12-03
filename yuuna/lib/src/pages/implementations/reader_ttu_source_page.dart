@@ -536,7 +536,11 @@ class _ReaderTtuSourcePageState extends BaseSourcePageState<ReaderTtuSourcePage>
           searchDictionaryResult(
             searchTerm: searchTerm,
             position: position,
-          ).then((_) async {
+          ).then((shown) async {
+            if (!shown) {
+              return;
+            }
+
             length = appModel.targetLanguage.getFinalHighlightLength(
               result: currentResult,
               searchTerm: searchTerm,
