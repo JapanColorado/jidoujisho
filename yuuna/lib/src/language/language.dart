@@ -317,8 +317,22 @@ abstract class Language {
   int getGuessHighlightLength({
     required String searchTerm,
   }) {
-    return textToWords(searchTerm)
-        .firstWhere((e) => e.trim().isNotEmpty)
+    // Only the first word is wanted, but [searchTerm] is everything from
+    // the tapped character to the end of the text, and every tap used to
+    // run the whole of it through the tokeniser. A short window from the
+    // first visible character gives the same first word.
+    const int window = 64;
+    final int start = searchTerm.length - searchTerm.trimLeft().length;
+    int end = start + window;
+    if (end >= searchTerm.length) {
+      end = searchTerm.length;
+    } else if (searchTerm.codeUnitAt(end - 1) & 0xFC00 == 0xD800) {
+      // Do not cut a surrogate pair in half.
+      end--;
+    }
+
+    return textToWords(searchTerm.substring(start, end))
+        .firstWhere((e) => e.trim().isNotEmpty, orElse: () => '')
         .trim()
         .length;
   }
