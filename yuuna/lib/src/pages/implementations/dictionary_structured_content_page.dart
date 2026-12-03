@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter_html/flutter_html.dart';
@@ -42,11 +43,36 @@ const Set<String> _seeAlsoMarkers = {'xref'};
 /// touch of trailing whitespace.
 const String _glossIndent = '1.5em';
 
+/// Cache key for [dictionaryEntryHtmlProvider]: an entry together with the
+/// definitions it is rendered from.
+///
+/// [DictionaryEntry] equality is by id alone, and ids start again from 1 once
+/// every dictionary has been deleted. Keyed by the entry itself, the cache
+/// handed the deleted dictionary's HTML to whichever new entry reused the id,
+/// and an entry still on screen during the deletion put it straight back
+/// after the cache was cleared.
+class DictionaryEntryHtmlKey {
+  /// Wrap an entry for use as a cache key.
+  const DictionaryEntryHtmlKey(this.entry);
+
+  /// The entry to render.
+  final DictionaryEntry entry;
+
+  @override
+  bool operator ==(Object other) =>
+      other is DictionaryEntryHtmlKey &&
+      entry.id == other.entry.id &&
+      listEquals(entry.definitions, other.entry.definitions);
+
+  @override
+  int get hashCode => Object.hash(entry.id, Object.hashAll(entry.definitions));
+}
+
 /// Provides and caches the processed HTML of a [DictionaryEntry] to improve
 /// performance.
 final dictionaryEntryHtmlProvider =
-    Provider.family<String, DictionaryEntry>((ref, entry) {
-  return entry.definitions
+    Provider.family<String, DictionaryEntryHtmlKey>((ref, key) {
+  return key.entry.definitions
       .map((e) {
         try {
           final node =
@@ -780,7 +806,9 @@ class DictionaryHtmlWidget extends ConsumerWidget {
     return DefaultTextStyle.merge(
       style: TextStyle(color: textColor),
       child: Html(
-        data: ref.watch(dictionaryEntryHtmlProvider(entry)),
+        data: ref.watch(
+          dictionaryEntryHtmlProvider(DictionaryEntryHtmlKey(entry)),
+        ),
         shrinkWrap: true,
         onAnchorTap: (url, attributes, element) {
           _handleAnchorTap(url, attributes, element, onSearch);
