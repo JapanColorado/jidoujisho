@@ -1244,7 +1244,7 @@ class AppModel with ChangeNotifier {
     String localeTag =
         _preferences.get('app_locale', defaultValue: defaultLocaleTag);
 
-    return locales[localeTag]!;
+    return locales[localeTag] ?? locales.values.first;
   }
 
   /// Get the last selected model from persisted preferences.
@@ -1294,7 +1294,9 @@ class AppModel with ChangeNotifier {
 
   /// Persist a new app locale in preferences.
   Future<void> setAppLocale(String localeTag) async {
-    await _preferences.put('appf_locale', localeTag);
+    // This wrote 'appf_locale', a key nothing reads, so the choice made in
+    // the language dialog was never applied.
+    await _preferences.put('app_locale', localeTag);
     notifyListeners();
   }
 
