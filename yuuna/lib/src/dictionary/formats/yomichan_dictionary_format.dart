@@ -1,5 +1,6 @@
 import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:async_zip/async_zip.dart';
 import 'package:file_picker/file_picker.dart';
@@ -736,6 +737,108 @@ void abandonYomichanImport() {
   _activeBatcher = null;
 }
 
+/// The number of items in a bank file's top-level array, and, when asked,
+/// how many of them carry each value as their second element (the `type` of
+/// a `term_meta_bank` row).
+class _BankCount {
+  int total = 0;
+  final Map<String, int> byType = {};
+}
+
+/// Count the items of a Yomichan bank file without decoding it.
+///
+/// The import shows "n of total" while it writes, and used to get the total
+/// by running `jsonDecode` over every bank before decoding each one again to
+/// import it. For a large dictionary that doubled the most expensive step
+/// only to throw the result away. This walks the raw bytes instead, tracking
+/// just strings and bracket depth; every JSON structural character is ASCII,
+/// so the UTF-8 text does not need decoding either.
+///
+/// Returns null if the file does not look like one JSON array, in which
+/// case the caller falls back to decoding.
+_BankCount? _countBankItems(Uint8List bytes, {bool readType = false}) {
+  const int quote = 0x22;
+  const int backslash = 0x5C;
+  const int comma = 0x2C;
+  const int openBracket = 0x5B;
+  const int closeBracket = 0x5D;
+  const int openBrace = 0x7B;
+  const int closeBrace = 0x7D;
+
+  final count = _BankCount();
+  int depth = 0;
+  bool sawArray = false;
+  bool expectItem = false;
+  bool itemIsArray = false;
+  int indexInItem = 0;
+
+  int i = 0;
+  final int length = bytes.length;
+  while (i < length) {
+    final int c = bytes[i];
+
+    if (c == quote) {
+      // Skip the string, noting it if it is an item's second element.
+      final int start = i + 1;
+      i = start;
+      while (i < length && bytes[i] != quote) {
+        i += bytes[i] == backslash ? 2 : 1;
+      }
+      if (i >= length) {
+        return null;
+      }
+      if (depth == 1 && expectItem) {
+        count.total++;
+        expectItem = false;
+      } else if (readType && depth == 2 && itemIsArray && indexInItem == 1) {
+        final String type = String.fromCharCodes(bytes, start, i);
+        count.byType[type] = (count.byType[type] ?? 0) + 1;
+      }
+      i++;
+      continue;
+    }
+
+    final bool isWhitespace = c == 0x20 || c == 0x0A || c == 0x0D || c == 0x09;
+    if (!isWhitespace) {
+      if (depth == 1 && expectItem && c != comma && c != closeBracket) {
+        count.total++;
+        expectItem = false;
+      }
+
+      if (c == openBracket || c == openBrace) {
+        if (depth == 0) {
+          if (c != openBracket || sawArray) {
+            return null;
+          }
+          sawArray = true;
+          expectItem = true;
+        } else if (depth == 1) {
+          itemIsArray = c == openBracket;
+          indexInItem = 0;
+        }
+        depth++;
+      } else if (c == closeBracket || c == closeBrace) {
+        depth--;
+        if (depth < 0) {
+          return null;
+        }
+      } else if (c == comma) {
+        if (depth == 1) {
+          expectItem = true;
+        } else if (depth == 2) {
+          indexInItem++;
+        }
+      }
+    }
+    i++;
+  }
+
+  if (!sawArray || depth != 0) {
+    return null;
+  }
+  return count;
+}
+
 /// Top-level function for use in compute. See [DictionaryFormat] for details.
 void prepareEntriesYomichanFormat({
   required PrepareDictionaryParams params,
@@ -752,9 +855,8 @@ void prepareEntriesYomichanFormat({
   for (File file in files) {
     String filename = path.basename(file.path);
     if (filename.startsWith('term_bank') || filename.startsWith('kanji_bank')) {
-      String json = file.readAsStringSync();
-      List<dynamic> items = jsonDecode(json);
-      total += items.length;
+      total += _countBankItems(file.readAsBytesSync())?.total ??
+          (jsonDecode(file.readAsStringSync()) as List<dynamic>).length;
 
       params.send(t.import_found_entry(count: total));
     }
@@ -945,24 +1047,20 @@ void prepareTagsYomichanFormat({
   int n = 0;
   int count = 0;
 
+  // Tag banks are small, so decode each once and keep it for the write loop.
+  final List<List<dynamic>> banks = [];
   for (File file in files) {
     String filename = path.basename(file.path);
     if (filename.startsWith('tag_bank')) {
-      String json = file.readAsStringSync();
-      List<dynamic> items = jsonDecode(json);
+      List<dynamic> items = jsonDecode(file.readAsStringSync());
+      banks.add(items);
       count += items.length;
 
       params.send(t.import_found_tag(count: count));
     }
   }
 
-  for (File file in files) {
-    String filename = path.basename(file.path);
-    if (!filename.startsWith('tag_bank')) continue;
-
-    String json = file.readAsStringSync();
-    List<dynamic> items = jsonDecode(json);
-
+  for (final List<dynamic> items in banks) {
     for (List<dynamic> item in items) {
       String name = item[0] as String;
       String category = item[1] as String;
@@ -1013,13 +1111,20 @@ void preparePitchesYomichanFormat({
   for (File file in files) {
     String filename = path.basename(file.path);
     if (filename.startsWith('term_meta_bank')) {
-      List<dynamic> items = jsonDecode(file.readAsStringSync());
-      for (final item in items) {
-        final type = item is List && item.length > 1 ? item[1] : null;
-        if (type == 'pitch') {
-          pitchTotal++;
-        } else if (type == 'freq') {
-          freqTotal++;
+      final _BankCount? counted =
+          _countBankItems(file.readAsBytesSync(), readType: true);
+      if (counted != null) {
+        pitchTotal += counted.byType['pitch'] ?? 0;
+        freqTotal += counted.byType['freq'] ?? 0;
+      } else {
+        List<dynamic> items = jsonDecode(file.readAsStringSync());
+        for (final item in items) {
+          final type = item is List && item.length > 1 ? item[1] : null;
+          if (type == 'pitch') {
+            pitchTotal++;
+          } else if (type == 'freq') {
+            freqTotal++;
+          }
         }
       }
       if (pitchTotal > 0) {
