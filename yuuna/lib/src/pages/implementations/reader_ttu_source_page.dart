@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:collection';
 import 'dart:convert';
+import 'dart:isolate';
 
 import 'package:document_file_save_plus/document_file_save_plus.dart';
 import 'package:flutter/material.dart';
@@ -51,6 +52,7 @@ class _ReaderTtuSourcePageState extends BaseSourcePageState<ReaderTtuSourcePage>
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
+    _focusNode.dispose();
     super.dispose();
   }
 
@@ -268,14 +270,24 @@ class _ReaderTtuSourcePageState extends BaseSourcePageState<ReaderTtuSourcePage>
     }
   }
 
-  createFileFromBase64(String base64Content) async {
-    var bytes = base64Decode(base64Content.replaceAll('\n', ''));
-    DocumentFileSavePlus().saveFile(
-      bytes.buffer.asUint8List(),
-      _suggestedFilename,
-      _mimeType,
-    );
-    Fluttertoast.showToast(msg: t.file_downloaded(name: _suggestedFilename));
+  /// Save a file the reader exported (a book or its data, as base64).
+  ///
+  /// The save was not awaited, so "downloaded" was shown before the file
+  /// was written and also when writing failed, and the whole export was
+  /// decoded on the UI thread.
+  Future<void> createFileFromBase64(String base64Content) async {
+    final String filename = _suggestedFilename;
+    try {
+      final Uint8List bytes = await Isolate.run(
+        () => base64Decode(base64Content.replaceAll('\n', '')),
+      );
+      await DocumentFileSavePlus().saveFile(bytes, filename, _mimeType);
+      Fluttertoast.showToast(msg: t.file_downloaded(name: filename));
+    } catch (error, stack) {
+      debugPrint('$error');
+      debugPrint('$stack');
+      Fluttertoast.showToast(msg: '$error');
+    }
   }
 
   Widget buildReaderArea(TtuAssetsServer server) {
@@ -385,8 +397,16 @@ class _ReaderTtuSourcePageState extends BaseSourcePageState<ReaderTtuSourcePage>
         return true;
       },
       onReceivedServerTrustAuthRequest: (controller, challenge) async {
+        // The reader itself is served from this device. Anything else the
+        // page talks to (Google Drive sync, with the user's token) must
+        // present a valid certificate; this used to accept any certificate
+        // from any host.
+        final String host = challenge.protectionSpace.host;
+        final bool isLocal = host == 'localhost' || host == '127.0.0.1';
         return ServerTrustAuthResponse(
-          action: ServerTrustAuthResponseAction.PROCEED,
+          action: isLocal
+              ? ServerTrustAuthResponseAction.PROCEED
+              : ServerTrustAuthResponseAction.CANCEL,
         );
       },
       onLoadStop: (controller, uri) async {
@@ -395,7 +415,11 @@ class _ReaderTtuSourcePageState extends BaseSourcePageState<ReaderTtuSourcePage>
         }
 
         await controller.evaluateJavascript(source: javascriptToExecute);
-        Future.delayed(const Duration(seconds: 1), _focusNode.requestFocus);
+        Future.delayed(const Duration(seconds: 1), () {
+          if (mounted) {
+            _focusNode.requestFocus();
+          }
+        });
       },
       onTitleChanged: (controller, title) async {
         await controller.evaluateJavascript(source: javascriptToExecute);
@@ -946,12 +970,20 @@ function getSelectionText() {
     }
     return txt;
 };
+// This script runs again whenever the page reports a new title. Each run
+// defines tapToSelect afresh, so adding it without removing the previous
+// one left one more listener behind every time, and a tap was then handled
+// once per run. The style block piled up the same way.
 var reader = document.getElementsByClassName('book-content');
 if (reader.length != 0) {
+  if (reader[0].jidoujishoTapToSelect) {
+    reader[0].removeEventListener('click', reader[0].jidoujishoTapToSelect, true);
+  }
+  reader[0].jidoujishoTapToSelect = tapToSelect;
   reader[0].addEventListener('click', tapToSelect, true);
 }
-document.head.insertAdjacentHTML('beforebegin', `
-<style>
+if (!document.getElementById('jidoujisho-reader-style')) document.head.insertAdjacentHTML('beforebegin', `
+<style id="jidoujisho-reader-style">
 rt {
   -webkit-touch-callout:none; /* iOS Safari */
   -webkit-user-select:none;   /* Chrome/Safari/Opera */
