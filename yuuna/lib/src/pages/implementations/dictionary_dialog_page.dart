@@ -20,7 +20,7 @@ class DictionaryDialogPage extends BasePage {
   BasePageState createState() => _DictionaryDialogPageState();
 }
 
-class _DictionaryDialogPageState extends BasePageState with ChangeNotifier {
+class _DictionaryDialogPageState extends BasePageState {
   final ScrollController _scrollController = ScrollController();
   int? _selectedOrder;
 
@@ -530,7 +530,10 @@ class _DictionaryDialogPageState extends BasePageState with ChangeNotifier {
     ];
   }
 
-  final _formatNotifier = ChangeNotifier();
+  // Bumped to rebuild the listening widget. (The state used to mix in
+  // ChangeNotifier just to be allowed to call notifyListeners() here; that
+  // replaced State.dispose with ChangeNotifier's, so State.dispose never ran.)
+  final _formatNotifier = ValueNotifier<int>(0);
 
   Widget buildImportDropdown() {
     return Column(
@@ -557,7 +560,7 @@ class _DictionaryDialogPageState extends BasePageState with ChangeNotifier {
                 generateLabel: (format) => format.name,
                 onChanged: (format) {
                   appModel.setLastSelectedDictionaryFormat(format!);
-                  _formatNotifier.notifyListeners();
+                  _formatNotifier.value++;
                 },
               ),
             ),

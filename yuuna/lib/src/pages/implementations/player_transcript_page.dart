@@ -87,7 +87,7 @@ class PlayerTranscriptPage extends BaseSourcePage {
 }
 
 class _PlayerTranscriptPageState
-    extends BaseSourcePageState<PlayerTranscriptPage> with ChangeNotifier {
+    extends BaseSourcePageState<PlayerTranscriptPage> {
   final ItemScrollController _itemScrollController = ItemScrollController();
   final ItemPositionsListener _itemPositionsListener =
       ItemPositionsListener.create();
@@ -164,7 +164,10 @@ class _PlayerTranscriptPageState
     );
   }
 
-  final ChangeNotifier _playerModeNotifier = ChangeNotifier();
+  // Bumped to rebuild the listening widget. (The state used to mix in
+  // ChangeNotifier just to be allowed to call notifyListeners() here; that
+  // replaced State.dispose with ChangeNotifier's, so State.dispose never ran.)
+  final ValueNotifier<int> _playerModeNotifier = ValueNotifier<int>(0);
 
   PreferredSizeWidget? buildAppBar() {
     return AppBar(
@@ -409,7 +412,7 @@ class _PlayerTranscriptPageState
           icon: Icons.playlist_play,
           onTap: () async {
             appModel.toggleTranscriptPlayerMode();
-            _playerModeNotifier.notifyListeners();
+            _playerModeNotifier.value++;
 
             if (!appModel.isTranscriptPlayerMode) {
               widget.controller.pause();

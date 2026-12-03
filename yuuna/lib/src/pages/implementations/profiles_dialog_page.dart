@@ -28,8 +28,7 @@ class ProfilesDialogPage extends BasePage {
   BasePageState createState() => _ProfilesDialogPageState();
 }
 
-class _ProfilesDialogPageState extends BasePageState<ProfilesDialogPage>
-    with ChangeNotifier {
+class _ProfilesDialogPageState extends BasePageState<ProfilesDialogPage> {
   final ScrollController _scrollController = ScrollController();
   int? _selectedOrder;
 
@@ -394,7 +393,10 @@ class _ProfilesDialogPageState extends BasePageState<ProfilesDialogPage>
     );
   }
 
-  final _modelNotifier = ChangeNotifier();
+  // Bumped to rebuild the listening widget. (The state used to mix in
+  // ChangeNotifier just to be allowed to call notifyListeners() here; that
+  // replaced State.dispose with ChangeNotifier's, so State.dispose never ran.)
+  final _modelNotifier = ValueNotifier<int>(0);
 
   Widget buildImportDropdown() {
     return Column(
@@ -418,7 +420,7 @@ class _ProfilesDialogPageState extends BasePageState<ProfilesDialogPage>
             generateLabel: (modelName) => modelName,
             onChanged: (modelName) {
               appModel.setLastSelectedModelName(modelName!);
-              _modelNotifier.notifyListeners();
+              _modelNotifier.value++;
             },
           ),
         ),
