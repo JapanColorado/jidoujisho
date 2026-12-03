@@ -29,7 +29,20 @@ class _TextSpanEditingController extends TextEditingController {
       : _textSpan = textSpan,
         super(text: textSpan.toPlainText(includeSemanticsLabels: false));
 
-  final TextSpan _textSpan;
+  /// The span on show. Replaced in place while its plain text stays the
+  /// same, so that the selection (the tapped word's highlight) survives a
+  /// rebuild that only produced new span objects.
+  TextSpan _textSpan;
+
+  /// Whether [dispose] has run. A page can still hold a
+  /// [JidoujishoSelectableTextController] for a text that has gone.
+  bool _disposed = false;
+
+  @override
+  void dispose() {
+    _disposed = true;
+    super.dispose();
+  }
 
   @override
   TextSpan buildTextSpan({
@@ -133,7 +146,8 @@ class JidoujishoSelectableTextController {
   ///
   /// Notice that [JidoujishoSelectableText.onSelectionChanged] won't be called.
   void setSelection(int start, int end) {
-    if (_textSpanEditingController == null) {
+    if (_textSpanEditingController == null ||
+        _textSpanEditingController!._disposed) {
       return;
     }
 
@@ -152,7 +166,8 @@ class JidoujishoSelectableTextController {
   ///
   /// Notice that [JidoujishoSelectableText.onSelectionChanged] won't be called.
   void clearSelection() {
-    if (_textSpanEditingController == null) {
+    if (_textSpanEditingController == null ||
+        _textSpanEditingController!._disposed) {
       return;
     }
 
@@ -603,33 +618,52 @@ class _JidoujishoSelectableTextState extends State<JidoujishoSelectableText>
         _JidoujishoSelectableTextSelectionGestureDetectorBuilder(
       state: this,
     );
-    _controller = _TextSpanEditingController(
-      textSpan: widget.textSpan ?? TextSpan(text: widget.data),
-    );
-    _updateControllerAndSubscribe();
-    _controller.addListener(_onControllerChanged);
+    _controller = _createController(_currentTextSpan);
+    widget.controller?._textSpanEditingController = _controller;
   }
 
+  TextSpan get _currentTextSpan =>
+      widget.textSpan ?? TextSpan(text: widget.data);
+
+  _TextSpanEditingController _createController(TextSpan textSpan) {
+    return _TextSpanEditingController(textSpan: textSpan)
+      ..addListener(_onControllerChanged);
+  }
+
+  // This used to make a new controller on every rebuild (and two more when
+  // the state was created), none of which was disposed, and each of which
+  // started with no selection: any rebuild of the parent removed the
+  // highlight of the word just tapped.
   @override
   void didUpdateWidget(JidoujishoSelectableText oldWidget) {
     super.didUpdateWidget(oldWidget);
 
     if (widget.data != oldWidget.data ||
         widget.textSpan != oldWidget.textSpan) {
-      _controller.removeListener(_onControllerChanged);
-
-      _controller = _TextSpanEditingController(
-        textSpan: widget.textSpan ?? TextSpan(text: widget.data),
-      );
-      _controller.addListener(_onControllerChanged);
+      final TextSpan textSpan = _currentTextSpan;
+      if (textSpan.toPlainText(includeSemanticsLabels: false) ==
+          _controller.text) {
+        // The same words in new spans (callers build fresh recognisers each
+        // time): show the new spans and keep the selection.
+        _controller._textSpan = textSpan;
+      } else {
+        final _TextSpanEditingController replaced = _controller
+          ..removeListener(_onControllerChanged);
+        _controller = _createController(textSpan);
+        // The editable text below still listens to the old controller
+        // until this build has finished.
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          replaced.dispose();
+        });
+      }
     }
+    widget.controller?._textSpanEditingController = _controller;
+
     if (_effectiveFocusNode.hasFocus && _controller.selection.isCollapsed) {
       _showSelectionHandles = false;
     } else {
       _showSelectionHandles = true;
     }
-
-    _updateControllerAndSubscribe();
   }
 
   @override
@@ -637,15 +671,6 @@ class _JidoujishoSelectableTextState extends State<JidoujishoSelectableText>
     _focusNode?.dispose();
     _controller.dispose();
     super.dispose();
-  }
-
-  void _updateControllerAndSubscribe() {
-    _controller = _TextSpanEditingController(
-        textSpan: widget.textSpan ?? TextSpan(text: widget.data));
-    if (widget.controller != null) {
-      widget.controller!._textSpanEditingController = _controller;
-    }
-    _controller.addListener(_onControllerChanged);
   }
 
   void _onControllerChanged() {
@@ -659,8 +684,6 @@ class _JidoujishoSelectableTextState extends State<JidoujishoSelectableText>
     });
   }
 
-  TextSelection? _lastSeenTextSelection;
-
   void _handleSelectionChanged(
       TextSelection selection, SelectionChangedCause? cause) {
     final bool willShowSelectionHandles = _shouldShowSelectionHandles(cause);
@@ -671,13 +694,9 @@ class _JidoujishoSelectableTextState extends State<JidoujishoSelectableText>
     }
 
     widget.controller?.selection = selection;
+    // Once per change. A second, conditional call used to follow this one,
+    // so every new selection was reported twice.
     widget.onSelectionChanged?.call(selection, cause);
-
-    if (widget.onSelectionChanged != null &&
-        _lastSeenTextSelection != selection) {
-      widget.onSelectionChanged!(selection, cause);
-    }
-    _lastSeenTextSelection = selection;
 
     switch (Theme.of(context).platform) {
       case TargetPlatform.iOS:
