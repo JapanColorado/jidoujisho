@@ -36,3 +36,4 @@ export 'src/utils/misc/jidoujisho_audio_handler.dart';
 export 'src/utils/misc/jidoujisho_text_selection.dart';
 export 'src/utils/misc/message_item.dart';
 export 'src/utils/misc/dialog_content.dart';
+export 'src/utils/misc/picker_cache.dart';

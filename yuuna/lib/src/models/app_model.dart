@@ -1189,6 +1189,11 @@ class AppModel with ChangeNotifier {
         );
       });
     });
+
+    // Copies of picked files (dictionary archives, manga volumes) left in
+    // the cache by earlier versions or by an import that never finished.
+    // Nothing can still be queued this early in a run.
+    unawaited(PickerCache.clear());
   }
 
   /// Get whether or not the current theme is dark mode.

@@ -165,8 +165,6 @@ class _DictionaryDialogPageState extends BasePageState {
           debugPrint('[Dictionary Import] ${progressNotifier.value}');
         });
 
-        await FilePicker.platform.clearTemporaryFiles();
-
         FileType type = appModel.lastSelectedDictionaryFormat.fileType;
         FilePickerResult? result = await FilePicker.platform.pickFiles(
           /// Change when adding multiple dictionary formats.
@@ -211,9 +209,11 @@ class _DictionaryDialogPageState extends BasePageState {
               setState(() {});
             },
           );
-        }
 
-        await FilePicker.platform.clearTemporaryFiles();
+          // The picker hands over a copy in the cache directory; once the
+          // import has read it (or failed on it) nothing needs it again.
+          await PickerCache.delete(file);
+        }
 
         if (mounted) {
           Navigator.pop(context);

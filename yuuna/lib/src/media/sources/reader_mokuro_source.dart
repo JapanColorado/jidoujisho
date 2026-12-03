@@ -7,7 +7,6 @@ import 'package:fluttertoast/fluttertoast.dart';
 import 'package:intl/intl.dart';
 import 'package:material_floating_search_bar/material_floating_search_bar.dart';
 import 'package:network_to_file_image/network_to_file_image.dart';
-import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 import 'package:subtitle/subtitle.dart';
 import 'package:yuuna/media.dart';
@@ -254,17 +253,7 @@ class ReaderMokuroSource extends ReaderMediaSource {
 
   /// Delete [file] if it is one of the copies `file_picker` makes under the
   /// cache directory. Anything else (a real path on storage) is left alone.
-  static Future<void> _deletePickerCopy(File file) async {
-    try {
-      final cache = await getTemporaryDirectory();
-      if (p.isWithin(p.join(cache.path, 'file_picker'), file.path) &&
-          file.existsSync()) {
-        await file.delete();
-      }
-    } catch (e) {
-      debugPrint('Could not remove the picked copy ${file.path}: $e');
-    }
-  }
+  static Future<void> _deletePickerCopy(File file) => PickerCache.delete(file);
 
   static String _stem(String path) {
     final name = path.split(Platform.pathSeparator).last;
