@@ -8,15 +8,18 @@ import 'package:yuuna/models.dart';
 import 'package:yuuna/pages.dart';
 import 'package:yuuna/utils.dart';
 
-/// A media source that allows the user to paste and select text.
+/// A media source for chatting with an AI language model from one of the
+/// [LlmProvider]s, with dictionary lookup on its replies. It began as a
+/// ChatGPT-only source: the class name and the [uniqueKey] are kept so that
+/// the stored API key and the user's source selection carry over.
 class ReaderChatgptSource extends ReaderMediaSource {
   /// Define this media source.
   ReaderChatgptSource._privateConstructor()
       : super(
           uniqueKey: 'reader_chatgpt',
-          sourceName: 'ChatGPT',
+          sourceName: 'AI Chat',
           description:
-              'Allows the user to interact with an AI language model with an official API key from OpenAI.',
+              'Allows the user to interact with an AI language model with their own API key from OpenAI or Anthropic.',
           icon: Icons.chat_outlined,
           implementsSearch: false,
           implementsHistory: false,
@@ -28,18 +31,32 @@ class ReaderChatgptSource extends ReaderMediaSource {
   static final ReaderChatgptSource _instance =
       ReaderChatgptSource._privateConstructor();
 
-  /// Used to get the API key.
-  String? get apiKey {
-    return getPreference<String?>(key: 'openai_api_key', defaultValue: null);
+  /// The service messages are sent to. OpenAI until the user picks another,
+  /// which is what the source used before there was a choice.
+  LlmProvider get provider {
+    return LlmProvider.fromKey(
+      getPreference<String?>(key: 'llm_provider', defaultValue: null),
+    );
   }
 
-  /// Used to persist the API key.
-  Future<void> setApiKey(String? value) async {
-    await setPreference(key: 'openai_api_key', value: value);
+  /// Used to persist the chosen service.
+  Future<void> setProvider(LlmProvider value) async {
+    await setPreference(key: 'llm_provider', value: value.key);
   }
 
-  /// Access token used for sending messages.
-  String? messageAccessToken;
+  /// The API key stored for [provider], which is null or blank if there is
+  /// none. Each service has its own.
+  String? getApiKey(LlmProvider provider) {
+    return getPreference<String?>(
+      key: provider.apiKeyPreference,
+      defaultValue: null,
+    );
+  }
+
+  /// Used to persist the API key for [provider].
+  Future<void> setApiKey(LlmProvider provider, String? value) async {
+    await setPreference(key: provider.apiKeyPreference, value: value);
+  }
 
   @override
   Future<void> onSearchBarTap({
@@ -52,7 +69,7 @@ class ReaderChatgptSource extends ReaderMediaSource {
   BaseSourcePage buildLaunchPage({
     MediaItem? item,
   }) {
-    throw UnsupportedError('ChatGPT source does not launch any page');
+    throw UnsupportedError('The AI chat source does not launch any page');
   }
 
   @override

@@ -34,6 +34,7 @@ export 'src/utils/misc/jidoujisho_time_format.dart';
 export 'src/utils/misc/jidoujisho_lyrics_parameters.dart';
 export 'src/utils/misc/jidoujisho_audio_handler.dart';
 export 'src/utils/misc/jidoujisho_text_selection.dart';
+export 'src/utils/misc/llm_client.dart';
 export 'src/utils/misc/message_item.dart';
 export 'src/utils/misc/dialog_content.dart';
 export 'src/utils/misc/picker_cache.dart';

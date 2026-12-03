@@ -4,7 +4,8 @@ import 'package:yuuna/media.dart';
 import 'package:yuuna/pages.dart';
 import 'package:yuuna/utils.dart';
 
-/// The content of the dialog used for managing ChatGPT settings.
+/// The content of the dialog used for managing the AI chat settings: which
+/// service to use, and the API key for each.
 class ChatgptSettingsDialogPage extends BasePage {
   /// Create an instance of this page.
   const ChatgptSettingsDialogPage({super.key});
@@ -14,14 +15,28 @@ class ChatgptSettingsDialogPage extends BasePage {
 }
 
 class _ChatgptSettingsDialogPageState extends BasePageState {
-  late TextEditingController _apiKeyController;
+  ReaderChatgptSource get source => ReaderChatgptSource.instance;
+
+  late final Map<LlmProvider, TextEditingController> _apiKeyControllers;
+  final ScrollController _contentController = ScrollController();
 
   @override
   void initState() {
     super.initState();
 
-    _apiKeyController =
-        TextEditingController(text: ReaderChatgptSource.instance.apiKey ?? '');
+    _apiKeyControllers = {
+      for (final LlmProvider provider in LlmProvider.values)
+        provider: TextEditingController(text: source.getApiKey(provider) ?? ''),
+    };
+  }
+
+  @override
+  void dispose() {
+    for (final TextEditingController controller in _apiKeyControllers.values) {
+      controller.dispose();
+    }
+    _contentController.dispose();
+    super.dispose();
   }
 
   @override
@@ -56,20 +71,23 @@ class _ChatgptSettingsDialogPageState extends BasePageState {
   }
 
   Widget buildContent() {
-    ScrollController contentController = ScrollController();
-
     return RawScrollbar(
       thickness: 3,
       thumbVisibility: true,
-      controller: contentController,
+      controller: _contentController,
       child: SizedBox(
         width: MediaQuery.of(context).size.width * (1 / 3),
         child: SingleChildScrollView(
-          controller: contentController,
+          controller: _contentController,
           child: Column(
             mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              buildApiKeyField(),
+              buildProviderDropdown(),
+              for (final LlmProvider provider in LlmProvider.values) ...[
+                const Space.normal(),
+                buildApiKeyField(provider),
+              ],
             ],
           ),
         ),
@@ -77,15 +95,43 @@ class _ChatgptSettingsDialogPageState extends BasePageState {
     );
   }
 
-  Widget buildApiKeyField() {
+  Widget buildProviderDropdown() {
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          t.llm_provider,
+          style: TextStyle(
+            fontSize: 10,
+            color: theme.unselectedWidgetColor,
+          ),
+        ),
+        JidoujishoDropdown<LlmProvider>(
+          options: LlmProvider.values,
+          initialOption: source.provider,
+          generateLabel: (provider) => '${provider.label} (${provider.model})',
+          onChanged: (provider) {
+            if (provider != null) {
+              source.setProvider(provider);
+            }
+          },
+        ),
+      ],
+    );
+  }
+
+  Widget buildApiKeyField(LlmProvider provider) {
     return TextField(
       onChanged: (value) {
-        ReaderChatgptSource.instance.setApiKey(value.trim());
+        source.setApiKey(provider, value.trim());
       },
-      controller: _apiKeyController,
+      controller: _apiKeyControllers[provider],
+      autocorrect: false,
+      enableSuggestions: false,
       decoration: InputDecoration(
         floatingLabelBehavior: FloatingLabelBehavior.always,
-        labelText: t.api_key,
+        labelText: t.llm_api_key(provider: provider.label),
       ),
     );
   }

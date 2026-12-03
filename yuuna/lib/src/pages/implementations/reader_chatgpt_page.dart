@@ -2,8 +2,6 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:math';
 
-import 'package:chat_gpt_sdk/chat_gpt_sdk.dart';
-import 'package:collection/collection.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -17,8 +15,8 @@ import 'package:yuuna/media.dart';
 import 'package:yuuna/pages.dart';
 import 'package:yuuna/utils.dart';
 
-/// A page for [ReaderChatgptSource] which allows the user to interact with the
-/// ChatGPT service.
+/// A page for [ReaderChatgptSource] which allows the user to chat with the
+/// AI language model of the [LlmProvider] they have chosen.
 class ReaderChatgptPage extends BaseSourcePage {
   /// Create an instance of this tab page.
   const ReaderChatgptPage({
@@ -43,8 +41,6 @@ class _ReaderChatgptPageState extends BaseSourcePageState<ReaderChatgptPage> {
   Orientation? _lastOrientation;
   bool _isLoading = false;
 
-  late OpenAI _openAI;
-
   final ValueNotifier<String> _progressNotifier = ValueNotifier<String>('');
 
   /// Refresh the page and respond to history changes.
@@ -55,6 +51,20 @@ class _ReaderChatgptPageState extends BaseSourcePageState<ReaderChatgptPage> {
   @override
   void dispose() {
     source.mediaType.tabRefreshNotifier.removeListener(refresh);
+
+    // A request still running has nowhere to show its reply. Stop it, which
+    // closes the connection, and take back the message it was answering so
+    // the log is not left with a question that has no answer.
+    _streamSubscription?.cancel();
+    _streamSubscription = null;
+    final int? pendingId = _pendingUserMessageId;
+    _pendingUserMessageId = null;
+    if (pendingId != null) {
+      appModel.removeMessage(pendingId);
+    }
+
+    _controller.dispose();
+    _progressNotifier.dispose();
     super.dispose();
   }
 
@@ -75,17 +85,9 @@ class _ReaderChatgptPageState extends BaseSourcePageState<ReaderChatgptPage> {
       _lastOrientation = orientation;
     }
 
-    if (source.apiKey == null || source.apiKey!.trim().isEmpty) {
+    if (!_isLoading && _apiKey(source.provider).isEmpty) {
       return buildNoApiKey();
     } else {
-      _openAI = OpenAI.instance.build(
-        token: source.apiKey,
-        baseOption: HttpSetup(
-          receiveTimeout: const Duration(seconds: 5),
-        ),
-        enableLog: true,
-      );
-
       return Column(
         children: [
           Expanded(
@@ -189,19 +191,45 @@ class _ReaderChatgptPageState extends BaseSourcePageState<ReaderChatgptPage> {
     }
   }
 
+  /// The API key stored for [provider], or an empty string.
+  String _apiKey(LlmProvider provider) {
+    return (source.getApiKey(provider) ?? '').trim();
+  }
+
+  /// Whether the native tokenizer has failed. From then on the length of the
+  /// history is estimated instead.
+  bool _tokenizerFailed = false;
+
+  /// The size of [messages] in tokens. The count is the one the reader has
+  /// always used to bound the history, for either provider; it only needs to
+  /// be roughly right.
+  Future<int> _countTokens(List<Map<String, String>> messages) async {
+    final String encoded = jsonEncode(messages);
+    if (!_tokenizerFailed) {
+      try {
+        return await Tokenizer()
+            .count(encoded, modelName: 'gpt-3.5-turbo')
+            .timeout(const Duration(seconds: 5));
+      } on Object catch (error) {
+        debugPrint('Tokenizer unavailable, estimating instead: $error');
+        _tokenizerFailed = true;
+      }
+    }
+    return encoded.length;
+  }
+
+  /// The history to send: the last 20 messages, less the oldest ones until
+  /// what is left is within 4096 tokens.
   Future<List<Map<String, String>>> getMessages() async {
     List<MessageItem> messageItems =
         appModel.messages.sublist(max(0, appModel.messages.length - 20));
 
-    while (messageItems.isNotEmpty &&
-        4096 <
-            await Tokenizer().count(
-                jsonEncode(getMessagesFromList(messageItems)),
-                modelName: 'gpt-3.5-turbo')) {
+    while (messageItems.length > 1 &&
+        4096 < await _countTokens(getMessagesFromList(messageItems))) {
       messageItems.removeAt(0);
     }
 
-    return getMessagesFromList(messageItems);
+    return LlmChat.normaliseMessages(getMessagesFromList(messageItems));
   }
 
   List<Map<String, String>> getMessagesFromList(List<MessageItem> items) {
@@ -214,84 +242,82 @@ class _ReaderChatgptPageState extends BaseSourcePageState<ReaderChatgptPage> {
   }
 
   final _buffer = StringBuffer();
-  StreamSubscription? _streamSubscription;
+  StreamSubscription<String>? _streamSubscription;
+
+  /// The stored id of the user's message while its reply is on the way.
+  int? _pendingUserMessageId;
 
   void onSubmitted(String input) async {
+    if (_isLoading) {
+      return;
+    }
+
     String text = input.trim();
     if (text.isEmpty) {
       _controller.clear();
       return;
     }
 
-    setState(() {
-      _isLoading = true;
-    });
+    final LlmProvider provider = source.provider;
+    final String apiKey = _apiKey(provider);
+    if (apiKey.isEmpty) {
+      return;
+    }
 
     _controller.clear();
     _buffer.clear();
     _progressNotifier.value = '';
 
-    late int userMessageId;
+    final int userMessageId = appModel.addMessage(
+      MessageItem(
+        message: text,
+        isBot: false,
+      ),
+    );
+    _pendingUserMessageId = userMessageId;
 
     setState(() {
-      userMessageId = appModel.addMessage(
-        MessageItem(
-          message: text,
-          isBot: false,
-        ),
-      );
+      _isLoading = true;
     });
 
     Future.delayed(const Duration(milliseconds: 100), scrollToBottom);
 
-    int? responseIndex;
+    final List<Map<String, String>> messages = await getMessages();
+    if (!mounted || _pendingUserMessageId != userMessageId) {
+      return;
+    }
 
-    final chatComplete = _openAI.onChatCompletionSSE(
-      request: ChatCompleteText(
-        model: GptTurbo0301ChatModel(),
-        messages: await getMessages(),
-        maxToken: 1500,
-      ),
-    );
-
-    _streamSubscription = chatComplete.listen(
-      (data) {
-        if (responseIndex != data.choices?.lastOrNull?.index) {
-          responseIndex = data.choices?.lastOrNull?.index;
-          _buffer.clear();
-        }
-
-        _buffer.write(data.choices?.lastOrNull?.message?.content);
+    _streamSubscription = LlmChat.stream(
+      provider: provider,
+      apiKey: apiKey,
+      messages: messages,
+    ).listen(
+      (piece) {
+        _buffer.write(piece);
         _progressNotifier.value = _buffer.toString();
 
-        _scrollController.animateTo(_scrollController.position.minScrollExtent,
-            duration: const Duration(milliseconds: 100), curve: Curves.linear);
-
-        String memory = _buffer.toString().trim();
-        Future.delayed(const Duration(seconds: 10), () {
-          if (memory.isNotEmpty &&
-              _buffer.toString().trim() == memory &&
-              _isLoading) {
-            appModel.removeMessage(userMessageId);
-            _streamSubscription?.cancel();
-            _streamSubscription = null;
-
-            Fluttertoast.showToast(msg: t.error_chatgpt_response);
-
-            setState(() {
-              _isLoading = false;
-            });
-
-            _controller.text = input;
-          }
-        });
+        if (_scrollController.hasClients) {
+          _scrollController.animateTo(
+              _scrollController.position.minScrollExtent,
+              duration: const Duration(milliseconds: 100),
+              curve: Curves.linear);
+        }
       },
-      onError: (error, stack) {
+      onError: (Object error, StackTrace stack) {
+        _streamSubscription = null;
+        _pendingUserMessageId = null;
+
+        // Whatever arrived before the failure is not a reply. Put things
+        // back as they were before the message was sent.
         appModel.removeMessage(userMessageId);
         debugPrint('$error');
         debugPrint('$stack');
 
-        Fluttertoast.showToast(msg: t.error_chatgpt_response);
+        Fluttertoast.showToast(msg: getErrorMessage(error, provider));
+
+        if (!mounted) {
+          return;
+        }
 
         setState(() {
           _isLoading = false;
@@ -300,12 +326,41 @@ class _ReaderChatgptPageState extends BaseSourcePageState<ReaderChatgptPage> {
         _controller.text = input;
       },
       onDone: addBotMessage,
+      cancelOnError: true,
     );
   }
 
+  /// What to tell the user when a request has failed.
+  String getErrorMessage(Object error, LlmProvider provider) {
+    if (error is! LlmException) {
+      return t.error_chatgpt_response;
+    }
+
+    switch (error.failure) {
+      case LlmFailure.unauthorized:
+        return t.llm_error_unauthorized(provider: provider.label);
+      case LlmFailure.busy:
+        return t.error_chatgpt_response;
+      case LlmFailure.refused:
+        return t.llm_error_refused;
+      case LlmFailure.empty:
+        return t.llm_error_empty;
+      case LlmFailure.timeout:
+        return t.llm_error_timeout;
+      case LlmFailure.network:
+        return t.llm_error_network;
+      case LlmFailure.other:
+        final String? reason = error.message;
+        if (reason == null || reason.trim().isEmpty) {
+          return t.error_chatgpt_response;
+        }
+        return t.llm_error_reason(reason: reason.trim());
+    }
+  }
+
   void addBotMessage() {
-    _streamSubscription?.cancel();
     _streamSubscription = null;
+    _pendingUserMessageId = null;
 
     appModel.addMessage(
       MessageItem(
@@ -313,6 +368,10 @@ class _ReaderChatgptPageState extends BaseSourcePageState<ReaderChatgptPage> {
         isBot: true,
       ),
     );
+
+    if (!mounted) {
+      return;
+    }
 
     setState(() {
       _isLoading = false;
@@ -325,7 +384,7 @@ class _ReaderChatgptPageState extends BaseSourcePageState<ReaderChatgptPage> {
     return Center(
       child: JidoujishoPlaceholderMessage(
         icon: Icons.login,
-        message: t.missing_api_key,
+        message: t.llm_missing_api_key(provider: source.provider.label),
       ),
     );
   }
