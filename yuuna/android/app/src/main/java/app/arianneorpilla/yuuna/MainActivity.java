@@ -189,7 +189,18 @@ public class MainActivity extends AudioServiceActivity {
                                 new Handler(Looper.getMainLooper()).post(new Runnable() {
                                 @Override
                                 public void run() {
-                                    result.success(checkForDuplicates(models, key));
+                                    // This runs after the channel handler has returned, so
+                                    // nothing catches what it throws: an AnkiDroid that is
+                                    // missing, updating or refusing the query took the whole
+                                    // app down. Answer "no duplicate" instead, which is also
+                                    // what the Dart side makes of an error.
+                                    boolean duplicate = false;
+                                    try {
+                                        duplicate = checkForDuplicates(models, key);
+                                    } catch (Exception e) {
+                                        System.out.println("checkForDuplicates failed: " + e);
+                                    }
+                                    result.success(duplicate);
                                 }
                                 });
                             }

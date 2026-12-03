@@ -138,16 +138,24 @@ abstract class ImageExportField extends Field with ChangeNotifier {
     int newSelectedSuggestionIndex = 0,
   }) {
     creatorModel.getFieldController(this).clear();
-    if (images.isEmpty ||
-        newSelectedSuggestionIndex < 0 &&
-            newSelectedSuggestionIndex >= images.length) {
+    // With no images there is nothing to select. The check that was here
+    // could not be true for an index (`&&` where `||` was meant), and after
+    // clearing the field for an empty list it carried on and read
+    // `images.first`, which throws.
+    if (images.isEmpty) {
       clearFieldState(
         creatorModel: creatorModel,
       );
+      carouselNotifier.notifyListeners();
+      return;
+    }
+    if (newSelectedSuggestionIndex < 0 ||
+        newSelectedSuggestionIndex >= images.length) {
+      newSelectedSuggestionIndex = 0;
     }
 
     _imageSuggestions = images;
-    _exportFile = images.first;
+    _exportFile = images[newSelectedSuggestionIndex];
     _indexNotifier.value = newSelectedSuggestionIndex;
     _currentSearchTerm = searchTermUsed;
     _isSearching = false;

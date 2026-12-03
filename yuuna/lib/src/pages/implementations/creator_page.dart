@@ -298,28 +298,41 @@ class _CreatorPageState extends BasePageState<CreatorPage> {
     );
   }
 
-  Future<void> exportCard() async {
-    await appModel.addNote(
-      creatorFieldValues: creatorModel.getExportDetails(ref),
-      mapping: appModel.lastSelectedMapping,
-      deck: appModel.lastSelectedDeckName,
-      onSuccess: () {
-        creatorModel.clearAll(
-          overrideLocks: false,
-          savedTags: appModel.savedTags,
-        );
-        creatorModel.getFieldController(TagsField.instance).text =
-            appModel.savedTags;
+  bool _exporting = false;
 
-        if (appModel.closeCreatorOnExport) {
-          if (widget.killOnPop) {
-            appModel.shutdown();
-          } else {
-            Navigator.pop(context);
+  Future<void> exportCard() async {
+    // A second tap while the first export is still copying media to
+    // AnkiDroid would add the card twice.
+    if (_exporting) {
+      return;
+    }
+    _exporting = true;
+
+    try {
+      await appModel.addNote(
+        creatorFieldValues: creatorModel.getExportDetails(ref),
+        mapping: appModel.lastSelectedMapping,
+        deck: appModel.lastSelectedDeckName,
+        onSuccess: () {
+          creatorModel.clearAll(
+            overrideLocks: false,
+            savedTags: appModel.savedTags,
+          );
+          creatorModel.getFieldController(TagsField.instance).text =
+              appModel.savedTags;
+
+          if (appModel.closeCreatorOnExport) {
+            if (widget.killOnPop) {
+              appModel.shutdown();
+            } else if (mounted) {
+              Navigator.pop(context);
+            }
           }
-        }
-      },
-    );
+        },
+      );
+    } finally {
+      _exporting = false;
+    }
   }
 
   Widget buildExportButton() {
@@ -669,13 +682,10 @@ class _CreatorPageState extends BasePageState<CreatorPage> {
     return JidoujishoIconButton(
       tooltip: t.back,
       icon: Icons.arrow_back,
-      onTap: () {
-        if (widget.killOnPop) {
-          appModel.shutdown();
-        } else {
-          Navigator.pop(context);
-        }
-      },
+      // Goes through [onWillPop] like the system back button does. Popping
+      // directly skipped it, and with it the clearing of the fields after
+      // editing an existing card.
+      onTap: () => Navigator.maybePop(context),
     );
   }
 

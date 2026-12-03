@@ -2087,29 +2087,54 @@ class AppModel with ChangeNotifier {
       throw Exception('Invalid mime type, must be image or audio');
     }
 
-    if (destinationFile.existsSync()) {
-      destinationFile.deleteSync();
-    }
-
+    // Preparing the file used to sit outside any error handling. A file
+    // that could not be compressed or copied threw something other than
+    // the PlatformException the callers expect, and the export stopped
+    // without telling the user anything.
     String destinationPath = destinationFile.path;
-    if (mimeType == 'image') {
-      File compressedFile = getImageCompressedFile(fallback: fallback);
-      if (compressedFile.existsSync()) {
-        compressedFile.deleteSync();
+    try {
+      if (destinationFile.existsSync()) {
+        destinationFile.deleteSync();
       }
-      await FlutterImageCompress.compressAndGetFile(
-        exportFile.path,
-        compressedFile.path,
-        quality: 70,
-        keepExif: true,
+
+      bool compressed = false;
+      if (mimeType == 'image') {
+        File compressedFile = getImageCompressedFile(fallback: fallback);
+        try {
+          if (compressedFile.existsSync()) {
+            compressedFile.deleteSync();
+          }
+          await FlutterImageCompress.compressAndGetFile(
+            exportFile.path,
+            compressedFile.path,
+            quality: 70,
+            keepExif: true,
+          );
+          if (compressedFile.existsSync() && compressedFile.lengthSync() > 0) {
+            debugPrint('Original image size: ${exportFile.lengthSync()} bytes');
+            debugPrint(
+                'Compressed image size: ${compressedFile.lengthSync()} bytes');
+            compressedFile.copySync(destinationPath);
+            compressed = true;
+          }
+        } catch (error) {
+          // An image the compressor cannot read is exported as it is.
+          debugPrint('Could not compress the image: $error');
+        }
+      }
+
+      if (!compressed) {
+        exportFile.copySync(destinationPath);
+      }
+    } catch (error, stack) {
+      debugPrint('$error');
+      debugPrint('$stack');
+      Fluttertoast.showToast(
+        msg: t.error_export_media_ankidroid,
+        toastLength: Toast.LENGTH_SHORT,
+        gravity: ToastGravity.BOTTOM,
       );
-
-      debugPrint('Original image size: ${exportFile.lengthSync()} bytes');
-      debugPrint('Compressed image size: ${compressedFile.lengthSync()} bytes');
-
-      compressedFile.copySync(destinationPath);
-    } else {
-      exportFile.copySync(destinationPath);
+      rethrow;
     }
 
     try {
