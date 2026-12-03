@@ -50,6 +50,34 @@ class SubtitleItem {
 
 /// A class for calling subtitle utility functions.
 class SubtitleUtils {
+  static String? _regexFilterSource;
+  static RegExp? _regexFilter;
+
+  /// Remove everything in [text] that matches the user's subtitle regex
+  /// filter.
+  ///
+  /// The player applies the filter on every position update and for every
+  /// transcript line, and compiled the expression afresh each time. The
+  /// compiled filter is kept until the setting changes. An expression that
+  /// does not compile filters nothing, where it used to throw on each use.
+  static String applyRegexFilter(String text, String regex) {
+    if (regex.isEmpty) {
+      return text;
+    }
+
+    if (_regexFilterSource != regex) {
+      _regexFilterSource = regex;
+      try {
+        _regexFilter = RegExp(regex);
+      } on FormatException {
+        _regexFilter = null;
+      }
+    }
+
+    final RegExp? filter = _regexFilter;
+    return filter == null ? text : text.replaceAll(filter, '');
+  }
+
   /// Fetches a subtitle from a subtitle file.
   static Future<SubtitleItem> subtitlesFromFile({
     required File file,
@@ -186,15 +214,20 @@ class SubtitleUtils {
       }
 
       final FlutterFFmpeg flutterFFmpeg = FlutterFFmpeg();
-      final FlutterFFmpegConfig flutterFFmpegConfig = FlutterFFmpegConfig();
 
-      await flutterFFmpeg.execute(command);
-      String output = await flutterFFmpegConfig.getLastCommandOutput();
-      if (output.contains("Stream map '0:s:$i' matches no streams.")) {
-        break;
+      // `execute` completes when FFmpeg has exited and closed its output,
+      // so there is nothing to wait for afterwards (a fixed one-second
+      // sleep per track used to follow). The command runs with
+      // `-loglevel quiet`, so its output cannot tell success from failure;
+      // the exit code and the file can. A track that FFmpeg could not turn
+      // into text (image-based subtitles, for one) is skipped, where it
+      // used to be listed as a track that failed when selected.
+      final int returnCode = await flutterFFmpeg.execute(command);
+      if (returnCode != 0 ||
+          !outputFile.existsSync() ||
+          outputFile.lengthSync() == 0) {
+        continue;
       }
-
-      await Future.delayed(const Duration(seconds: 1));
 
       SubtitleItem item = await subtitlesFromFile(
         file: outputFile,

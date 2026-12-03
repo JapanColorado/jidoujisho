@@ -5,7 +5,6 @@ import 'dart:ui';
 
 import 'package:audio_service/audio_service.dart' as ag;
 import 'package:audio_session/audio_session.dart';
-import 'package:collection/collection.dart';
 import 'package:filesystem_picker/filesystem_picker.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
@@ -115,6 +114,11 @@ class _PlayerSourcePageState extends BaseSourcePageState<PlayerSourcePage>
     _menuHideTimer?.cancel();
     _notPlayingTimer?.cancel();
 
+    for (final TapGestureRecognizer recognizer in _subtitleRecognizers) {
+      recognizer.dispose();
+    }
+    _subtitleRecognizers.clear();
+
     WidgetsBinding.instance.removeObserver(this);
 
     // Leaving while still loading, or after loading failed, means there is
@@ -178,7 +182,22 @@ class _PlayerSourcePageState extends BaseSourcePageState<PlayerSourcePage>
           }
         }
 
-        if (source is PlayerNetworkStreamSource) {
+        break;
+      case AppLifecycleState.paused:
+      case AppLifecycleState.detached:
+      case AppLifecycleState.hidden:
+        _lifecycleActive = false;
+        if (!appModel.playerBackgroundPlay && _playerInitialised) {
+          _session.setActive(false);
+        }
+
+        // A stream opened from another app reports its position back and
+        // closes when the user leaves. This used to happen on `inactive`,
+        // which also fires when the notification shade is pulled down or a
+        // system dialog appears, and closed the player in the middle of a
+        // video. `paused` only follows when the app is really left.
+        if (state == AppLifecycleState.paused &&
+            source is PlayerNetworkStreamSource) {
           await ReceiveIntent.setResult(
             kActivityResultOk,
             action: 'is.xyz.mpv.MPVActivity.result',
@@ -188,14 +207,6 @@ class _PlayerSourcePageState extends BaseSourcePageState<PlayerSourcePage>
             },
           );
           appModel.shutdown();
-        }
-        break;
-      case AppLifecycleState.paused:
-      case AppLifecycleState.detached:
-      case AppLifecycleState.hidden:
-        _lifecycleActive = false;
-        if (!appModel.playerBackgroundPlay && _playerInitialised) {
-          _session.setActive(false);
         }
         break;
     }
@@ -628,10 +639,10 @@ class _PlayerSourcePageState extends BaseSourcePageState<PlayerSourcePage>
       Subtitle? newSubtitle = _subtitleItem.controller
           .durationSearch(_positionNotifier.value + subtitleDelay);
       String sentence = _currentSubtitle.value?.data ?? '';
-      String regex = _subtitleOptionsNotifier.value.regexFilter;
-      if (regex.isNotEmpty) {
-        sentence = sentence.replaceAll(RegExp(regex), '');
-      }
+      sentence = SubtitleUtils.applyRegexFilter(
+        sentence,
+        _subtitleOptionsNotifier.value.regexFilter,
+      );
 
       if (!_transcriptOpenNotifier.value &&
           widget.source.currentSentence.text != sentence) {
@@ -2233,10 +2244,10 @@ class _PlayerSourcePageState extends BaseSourcePageState<PlayerSourcePage>
 
         String subtitleText = currentSubtitle.data;
 
-        String regex = _subtitleOptionsNotifier.value.regexFilter;
-        if (regex.isNotEmpty) {
-          subtitleText = subtitleText.replaceAll(RegExp(regex), '');
-        }
+        subtitleText = SubtitleUtils.applyRegexFilter(
+          subtitleText,
+          _subtitleOptionsNotifier.value.regexFilter,
+        );
 
         return tapToSelectSubtitle(subtitleText);
       },
@@ -2296,29 +2307,52 @@ class _PlayerSourcePageState extends BaseSourcePageState<PlayerSourcePage>
     // Offsets are counted in UTF-16 code units, which is what substring, the
     // selection and the language helpers take. The rune count used before is
     // short by one for every character outside the BMP ahead of the tap.
+    // One style for the whole line. The getter builds a new style (and
+    // looks the font up) each time it is read, which used to happen once
+    // per character.
+    final TextStyle style = subtitleTextStyle;
+
+    // The recognisers of the line this one replaces are released once the
+    // frame that drops their spans has been built.
+    final List<TapGestureRecognizer> replaced =
+        List<TapGestureRecognizer>.of(_subtitleRecognizers);
+    _subtitleRecognizers.clear();
+    if (replaced.isNotEmpty) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        for (final TapGestureRecognizer recognizer in replaced) {
+          recognizer.dispose();
+        }
+      });
+    }
+
     int offset = 0;
     for (final int rune in text.runes) {
       String character = String.fromCharCode(rune);
       final int index = offset;
       offset += character.length;
+      final TapGestureRecognizer recognizer = TapGestureRecognizer()
+        ..onTapDown = (details) async {
+          onTapDown(
+            character: character,
+            text: text,
+            index: index,
+          );
+        };
+      _subtitleRecognizers.add(recognizer);
       spans.add(
         TextSpan(
           text: character,
-          style: subtitleTextStyle,
-          recognizer: TapGestureRecognizer()
-            ..onTapDown = (details) async {
-              onTapDown(
-                character: character,
-                text: text,
-                index: index,
-              );
-            },
+          style: style,
+          recognizer: recognizer,
         ),
       );
     }
 
     return spans;
   }
+
+  /// Tap recognisers of the subtitle line on screen. See [getSubtitleSpans].
+  final List<TapGestureRecognizer> _subtitleRecognizers = [];
 
   void onTapDown({
     required String text,
@@ -2358,13 +2392,15 @@ class _PlayerSourcePageState extends BaseSourcePageState<PlayerSourcePage>
   List<InlineSpan> getSubtitleOutlineSpans(String subtitleText) {
     List<InlineSpan> spans = [];
 
-    subtitleText.runes.forEachIndexed((index, rune) {
-      String character = String.fromCharCode(rune);
+    // Built once for the line, not once per character: each read of the
+    // getter makes a new style and a new Paint.
+    final TextStyle style = subtitleOutlineStyle;
+    for (final int rune in subtitleText.runes) {
       spans.add(TextSpan(
-        text: character,
-        style: subtitleOutlineStyle,
+        text: String.fromCharCode(rune),
+        style: style,
       ));
-    });
+    }
 
     return spans;
   }
@@ -2467,10 +2503,10 @@ class _PlayerSourcePageState extends BaseSourcePageState<PlayerSourcePage>
     StringBuffer buffer = StringBuffer();
     for (Subtitle subtitle in subtitles) {
       String subtitleText = subtitle.data;
-      String regex = _subtitleOptionsNotifier.value.regexFilter;
-      if (regex.isNotEmpty) {
-        subtitleText = subtitleText.replaceAll(RegExp(regex), '');
-      }
+      subtitleText = SubtitleUtils.applyRegexFilter(
+        subtitleText,
+        _subtitleOptionsNotifier.value.regexFilter,
+      );
       buffer.writeln(subtitleText);
     }
 
@@ -2506,10 +2542,10 @@ class _PlayerSourcePageState extends BaseSourcePageState<PlayerSourcePage>
     _currentSubtitle.value = holder;
     if (holder != null) {
       String sentence = _currentSubtitle.value?.data ?? '';
-      String regex = _subtitleOptionsNotifier.value.regexFilter;
-      if (regex.isNotEmpty) {
-        sentence = sentence.replaceAll(RegExp(regex), '');
-      }
+      sentence = SubtitleUtils.applyRegexFilter(
+        sentence,
+        _subtitleOptionsNotifier.value.regexFilter,
+      );
 
       if (!_transcriptOpenNotifier.value) {
         source.setCurrentSentence(
@@ -2621,7 +2657,10 @@ class _PlayerSourcePageState extends BaseSourcePageState<PlayerSourcePage>
         lastSubtitle = subtitle;
       }
 
-      return null;
+      // Past the end of the last subtitle, that subtitle is the nearest.
+      // This returned null, so repeat, export and shadowing did nothing
+      // after the final line of dialogue.
+      return lastSubtitle;
     }
   }
 

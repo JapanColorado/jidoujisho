@@ -92,7 +92,9 @@ class _PlayerTranscriptPageState
   final ItemPositionsListener _itemPositionsListener =
       ItemPositionsListener.create();
 
-  late final int _initialScrollIndex;
+  // Stays 0 when there are no subtitles; as a `late final` it was only
+  // assigned when there were some, and reading it otherwise would throw.
+  int _initialScrollIndex = 0;
   final _searchNotifier = ValueNotifier<bool>(false);
 
   @override
@@ -753,10 +755,10 @@ class _PlayerTranscriptPageState
         Subtitle subtitle = widget.subtitles[index];
         String subtitleText = subtitle.data;
 
-        if (widget.subtitleOptions.regexFilter.isNotEmpty) {
-          subtitleText = subtitleText.replaceAll(
-              RegExp(widget.subtitleOptions.regexFilter), '');
-        }
+        subtitleText = SubtitleUtils.applyRegexFilter(
+          subtitleText,
+          widget.subtitleOptions.regexFilter,
+        );
 
         Color durationColor = Theme.of(context).unselectedWidgetColor;
 
