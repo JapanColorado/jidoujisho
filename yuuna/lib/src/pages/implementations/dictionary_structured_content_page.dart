@@ -1,3 +1,4 @@
+import 'dart:collection';
 import 'dart:convert';
 import 'dart:io';
 
@@ -68,10 +69,29 @@ class DictionaryEntryHtmlKey {
   int get hashCode => Object.hash(entry.id, Object.hashAll(entry.definitions));
 }
 
+/// How many rendered entries stay cached after they leave the screen.
+const int _keptRenderedEntries = 200;
+
+/// Keep-alive links of the cached entries, oldest first.
+final Queue<KeepAliveLink> _keptRenderedEntryLinks = Queue<KeepAliveLink>();
+
 /// Provides and caches the processed HTML of a [DictionaryEntry] to improve
 /// performance.
+///
+/// The cache used to keep every entry rendered since the app started. It now
+/// holds the entries on screen plus the [_keptRenderedEntries] most recently
+/// rendered ones, which covers scrolling back through a result list and
+/// returning to a previous search.
 final dictionaryEntryHtmlProvider =
-    Provider.family<String, DictionaryEntryHtmlKey>((ref, key) {
+    Provider.autoDispose.family<String, DictionaryEntryHtmlKey>((ref, key) {
+  final KeepAliveLink link = ref.keepAlive();
+  _keptRenderedEntryLinks.addLast(link);
+  ref.onDispose(() => _keptRenderedEntryLinks.remove(link));
+  while (_keptRenderedEntryLinks.length > _keptRenderedEntries) {
+    // Closing a link only lets the entry go once nothing is showing it.
+    _keptRenderedEntryLinks.removeFirst().close();
+  }
+
   return key.entry.definitions
       .map((e) {
         try {
