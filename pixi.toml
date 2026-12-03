@@ -20,8 +20,8 @@ build-debug = { cmd = "flutter build apk --debug --target-platform android-arm64
 build-all-abis = { cmd = "flutter build apk --release --split-per-abi", cwd = "yuuna", description = "Build per-ABI release APKs for distribution" }
 install = { cmd = "bash scripts/install.sh release", depends-on = ["build"], description = "Build and install the release APK on the connected adb device" }
 install-debug = { cmd = "bash scripts/install.sh debug", depends-on = ["build-debug"], description = "Build and install the debug APK on the connected adb device" }
-run = { cmd = "adb shell am start -n app.arianneorpilla.yuuna/.MainActivity", depends-on = ["install"], description = "Install the release APK and launch it" }
-run-debug = { cmd = "adb shell am start -n app.arianneorpilla.yuuna/.MainActivity", depends-on = ["install-debug"], description = "Install the debug APK and launch it" }
+run = { cmd = "adb shell am start -a android.intent.action.MAIN -c android.intent.category.LAUNCHER -n app.arianneorpilla.yuuna/.MainActivity", depends-on = ["install"], description = "Install the release APK and launch it" }
+run-debug = { cmd = "adb shell am start -a android.intent.action.MAIN -c android.intent.category.LAUNCHER -n app.arianneorpilla.yuuna/.MainActivity", depends-on = ["install-debug"], description = "Install the debug APK and launch it" }
 run-profile = { cmd = "flutter run --profile", cwd = "yuuna", description = "Hot-deploy a profile build to the connected device (fastest near-release iteration)" }
 clean = { cmd = "flutter clean", cwd = "yuuna", description = "Delete Flutter build outputs" }
 

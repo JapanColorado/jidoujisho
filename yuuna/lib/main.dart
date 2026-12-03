@@ -155,7 +155,15 @@ class _JidoujishoAppState extends ConsumerState<JidoujishoApp>
     required intents.Intent? intent,
     required bool isInitial,
   }) async {
-    if (intent == null) {
+    // A launch that names the activity without an action (`adb shell am start
+    // -n`, some shortcuts) is still a plain launch. It used to match no case
+    // below and leave the app on a blank page.
+    if (intent == null || intent.action == null) {
+      if (isInitial && mounted) {
+        setState(() {
+          _isMainIntent = true;
+        });
+      }
       return;
     }
 
