@@ -1668,14 +1668,7 @@ class _PlayerSourcePageState extends BaseSourcePageState<PlayerSourcePage>
           source.setPreferredQuality(quality);
 
           if (!active) {
-            await _playerController.stop();
-
-            appModel.openMedia(
-              mediaSource: source,
-              ref: ref,
-              item: widget.item,
-              pushReplacement: true,
-            );
+            await reopenInPlace();
           }
         },
       );
@@ -2129,17 +2122,7 @@ class _PlayerSourcePageState extends BaseSourcePageState<PlayerSourcePage>
         action: () async {
           appModel.togglePlayerOrientationPortrait();
 
-          await _playerController.stop();
-
-          await appModel.openMedia(
-            ref: ref,
-            mediaSource: widget.source,
-            pushReplacement: true,
-            item: widget.item!.copyWith(
-              position: _positionNotifier.value.inSeconds,
-              duration: _durationNotifier.value.inSeconds,
-            ),
-          );
+          await reopenInPlace();
         },
       ),
       JidoujishoBottomSheetOption(
@@ -2151,17 +2134,7 @@ class _PlayerSourcePageState extends BaseSourcePageState<PlayerSourcePage>
         action: () async {
           appModel.toggleStretchToFill();
 
-          await _playerController.stop();
-
-          await appModel.openMedia(
-            ref: ref,
-            mediaSource: widget.source,
-            pushReplacement: true,
-            item: widget.item!.copyWith(
-              position: _positionNotifier.value.inSeconds,
-              duration: _durationNotifier.value.inSeconds,
-            ),
-          );
+          await reopenInPlace();
         },
       ),
       JidoujishoBottomSheetOption(
@@ -2664,6 +2637,27 @@ class _PlayerSourcePageState extends BaseSourcePageState<PlayerSourcePage>
         _shadowingSubtitle.value = getNearestSubtitle();
       }
     }
+  }
+
+  /// Open the same item again in a fresh player page at the position it is
+  /// at now. Used when a setting that only takes effect on load changes
+  /// (orientation, stretch, stream quality).
+  Future<void> reopenInPlace() async {
+    // Read these before stopping: a stopped player reports position zero.
+    final MediaItem item = widget.item!.copyWith(
+      position: _positionNotifier.value.inSeconds,
+      duration: _durationNotifier.value.inSeconds,
+    );
+    source.resumeExactlyOnNextOpen(item);
+
+    await _playerController.stop();
+
+    await appModel.openMedia(
+      ref: ref,
+      mediaSource: widget.source,
+      pushReplacement: true,
+      item: item,
+    );
   }
 
   /// This is called when opening dialogs such as the transcript and the

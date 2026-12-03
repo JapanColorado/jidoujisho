@@ -346,10 +346,7 @@ class PlayerYoutubeSource extends PlayerMediaSource {
     String dataSource = await getDataSource(item);
     String audioUrl = await getAudioUrl(item, dataSource);
 
-    int startTime = item.position;
-    if (item.duration - item.position < 60) {
-      startTime = 0;
-    }
+    int startTime = getStartTime(item);
 
     List<String> videoParams = [
       VlcVideoOptions.dropLateFrames(false),

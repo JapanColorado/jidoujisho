@@ -44,6 +44,37 @@ abstract class PlayerMediaSource extends MediaSource {
     return const HistoryPlayerPage();
   }
 
+  String? _resumeExactlyIdentifier;
+
+  /// Call before reopening [item] in place (a change of orientation, stretch
+  /// or quality): the next [getStartTime] for it returns its position as is,
+  /// however close to the end that is.
+  void resumeExactlyOnNextOpen(MediaItem item) {
+    _resumeExactlyIdentifier = item.mediaIdentifier;
+  }
+
+  /// Where playback of [item] should start, in seconds.
+  ///
+  /// A video left at its very end starts over. "The end" is the last minute
+  /// of a long video (credits), but never more than the last twentieth: a
+  /// flat 60 seconds made every clip of a minute or less, and the last
+  /// minute of any short video, restart from the beginning.
+  int getStartTime(MediaItem item) {
+    final bool exact = _resumeExactlyIdentifier == item.mediaIdentifier;
+    _resumeExactlyIdentifier = null;
+    if (exact) {
+      return item.position;
+    }
+
+    final double twentieth = item.duration / 20;
+    final double finishedWithin = twentieth < 60 ? twentieth : 60;
+    if (item.duration - item.position < finishedWithin) {
+      return 0;
+    }
+
+    return item.position;
+  }
+
   /// It may be useful to do multiple operations at the same time, so this
   /// is used before preparing the controller and subtitles.
   Future<void> prepareMediaResources({

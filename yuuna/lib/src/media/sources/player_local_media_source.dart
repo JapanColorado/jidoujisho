@@ -294,10 +294,7 @@ class PlayerLocalMediaSource extends PlayerMediaSource {
     required WidgetRef ref,
     required MediaItem item,
   }) async {
-    int startTime = item.position;
-    if (item.duration - item.position < 60) {
-      startTime = 0;
-    }
+    int startTime = getStartTime(item);
 
     List<String> videoParams = [
       VlcVideoOptions.dropLateFrames(false),
