@@ -307,8 +307,10 @@ Future<int?> prepareSearchResultsJapaneseLanguage(
 
   Map<int, DictionaryHeading> uniqueHeadingsById = {};
 
+  // How many more headings a query may add. Never below one, so a result
+  // cap set higher than [maximumHeadings] cannot produce a negative limit.
   int limit() {
-    return maximumHeadings - uniqueHeadingsById.length;
+    return max(1, maximumHeadings - uniqueHeadingsById.length);
   }
 
   bool shouldSearchWildcards = params.searchWithWildcards &&
@@ -384,6 +386,7 @@ Future<int?> prepareSearchResultsJapaneseLanguage(
                   (q) => q.readingMatches(kanaKit.toHiragana(matchesTerm)))
               .and()
               .entriesIsNotEmpty()
+              .limit(limit())
               .findAllSync();
 
           uniqueHeadingsById.addEntries(
@@ -395,7 +398,11 @@ Future<int?> prepareSearchResultsJapaneseLanguage(
       }
     }
   } else {
-    List<String> deinflectionsAlreadySearched = [];
+    // Shorter prefixes of the term often deinflect to words a longer prefix
+    // already produced. Each is looked up once per kind of query (the line
+    // that was meant to record them built a set and threw it away).
+    Set<String> termDeinflectionsSearched = {};
+    Set<String> readingDeinflectionsSearched = {};
 
     bool startsWithAdded = false;
     for (int i = 0; i < searchTerm.length; i++) {
@@ -405,11 +412,12 @@ Future<int?> prepareSearchResultsJapaneseLanguage(
       bool partialTermIsHiragana = kanaKit.isHiragana(partialTerm);
       bool partialTermIsKatakana = kanaKit.isKatakana(partialTerm);
 
-      List<String> possibleDeinflections = Deinflector.deinflect(partialTerm)
-          .map((e) => e.term)
-          .where((e) => !deinflectionsAlreadySearched.contains(e))
-          .toList();
-      possibleDeinflections.toSet().addAll(deinflectionsAlreadySearched);
+      List<String> possibleDeinflections = [
+        ...Deinflector.deinflect(partialTerm).map((e) => e.term),
+        if (partialTermIsKatakana)
+          ...Deinflector.deinflect(kanaKit.toHiragana(partialTerm))
+              .map((e) => e.term),
+      ];
 
       List<DictionaryHeading> termExactResults = [];
       List<DictionaryHeading> termDeinflectedResults = [];
@@ -463,19 +471,17 @@ Future<int?> prepareSearchResultsJapaneseLanguage(
         }
       }
 
-      if (params.maximumDictionaryTermsInResult > uniqueHeadingsById.length) {
+      // An empty list must not reach anyOf: with nothing to match it adds
+      // no where clause at all, and the query returns every heading.
+      List<String> termDeinflections = possibleDeinflections
+          .where(termDeinflectionsSearched.add)
+          .toList();
+      if (termDeinflections.isNotEmpty &&
+          params.maximumDictionaryTermsInResult > uniqueHeadingsById.length) {
         termDeinflectedResults = database.dictionaryHeadings
             .where()
             .anyOf<String, String>(
-                possibleDeinflections, (q, term) => q.termEqualTo(term))
-            .or()
-            .optional(
-                partialTermIsKatakana,
-                (q) => q.anyOf<String, String>(
-                    Deinflector.deinflect(kanaKit.toHiragana(partialTerm))
-                        .map((e) => e.term)
-                        .toList(),
-                    (q, term) => q.termEqualTo(term)))
+                termDeinflections, (q, term) => q.termEqualTo(term))
             .filter()
             .entriesIsNotEmpty()
             .findAllSync();
@@ -494,19 +500,16 @@ Future<int?> prepareSearchResultsJapaneseLanguage(
       }
 
       if (params.maximumDictionaryTermsInResult > uniqueHeadingsById.length) {
-        if (partialTermIsKana) {
+        List<String> readingDeinflections = partialTermIsKana
+            ? possibleDeinflections
+                .where(readingDeinflectionsSearched.add)
+                .toList()
+            : const [];
+        if (readingDeinflections.isNotEmpty) {
           readingDeinflectedResults = database.dictionaryHeadings
               .where()
-              .anyOf<String, String>(possibleDeinflections,
+              .anyOf<String, String>(readingDeinflections,
                   (q, reading) => q.readingEqualTo(reading))
-              .or()
-              .optional(
-                  partialTermIsKatakana,
-                  (q) => q.anyOf<String, String>(
-                      Deinflector.deinflect(kanaKit.toHiragana(partialTerm))
-                          .map((e) => e.term)
-                          .toList(),
-                      (q, term) => q.readingEqualTo(term)))
               .filter()
               .entriesIsNotEmpty()
               .limit(limit())
@@ -568,6 +571,11 @@ Future<int?> prepareSearchResultsJapaneseLanguage(
                 .filter()
                 .entriesIsNotEmpty()
                 .sortByTermLength()
+                // Shortest terms first, and only as many as the result can
+                // hold: one kana matches tens of thousands of headings, all
+                // of which were loaded, linked to the stored result and
+                // sorted before being cut down to the cap.
+                .limit(limit())
                 .findAllSync();
 
             uniqueHeadingsById.addEntries(startsWithToAdd.map(
@@ -585,6 +593,11 @@ Future<int?> prepareSearchResultsJapaneseLanguage(
                 .filter()
                 .entriesIsNotEmpty()
                 .sortByTermLength()
+                // Shortest terms first, and only as many as the result can
+                // hold: one kana matches tens of thousands of headings, all
+                // of which were loaded, linked to the stored result and
+                // sorted before being cut down to the cap.
+                .limit(limit())
                 .findAllSync();
 
             uniqueHeadingsById.addEntries(startsWithToAdd.map(
