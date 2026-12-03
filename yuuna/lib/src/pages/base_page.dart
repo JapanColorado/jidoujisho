@@ -19,19 +19,65 @@ abstract class BasePage extends ConsumerStatefulWidget {
 /// of shared functions and variables. In large part, this was implemented to
 /// define shortcuts for common lengthy methods across UI code.
 class BasePageState<T extends BasePage> extends ConsumerState<T> {
+  // There is one [AppModel] and one [CreatorModel] for the life of the app.
+  // They are remembered here because `ref` throws once the widget has been
+  // unmounted, which is already the case inside [dispose]: a dispose that
+  // read `appModel` threw before reaching `super.dispose()`, and its
+  // clean-up never ran. The same goes for a callback that finishes after
+  // its page has closed. (The creator model is only remembered once a page
+  // has used it, so that it is not created any earlier than before.)
+  AppModel? _appModel;
+  CreatorModel? _creatorModel;
+
+  bool get _canUseRef => mounted && context.mounted;
+
+  @override
+  void initState() {
+    super.initState();
+    _appModel = ref.read(appProvider);
+  }
+
   /// Access the global model responsible for app-wide state management.
-  AppModel get appModel => ref.watch(appProvider);
+  AppModel get appModel {
+    if (!_canUseRef) {
+      return _appModel!;
+    }
+    final AppModel model = ref.watch(appProvider);
+    _appModel = model;
+    return model;
+  }
 
   /// Access the global model responsible for creator state management.
-  CreatorModel get creatorModel => ref.watch(creatorProvider);
+  CreatorModel get creatorModel {
+    if (!_canUseRef) {
+      return _creatorModel!;
+    }
+    final CreatorModel model = ref.watch(creatorProvider);
+    _creatorModel = model;
+    return model;
+  }
 
   /// Access the global model responsible for app-wide state management without
   /// listening to state updates. Useful when accessing state from [initState].
-  AppModel get appModelNoUpdate => ref.read(appProvider);
+  AppModel get appModelNoUpdate {
+    if (!_canUseRef) {
+      return _appModel!;
+    }
+    final AppModel model = ref.read(appProvider);
+    _appModel = model;
+    return model;
+  }
 
   /// Access the global model responsible for creator state management. without
   /// listening to state updates. Useful when accessing state from [initState].
-  CreatorModel get creatorModelNoUpdate => ref.read(creatorProvider);
+  CreatorModel get creatorModelNoUpdate {
+    if (!_canUseRef) {
+      return _creatorModel!;
+    }
+    final CreatorModel model = ref.read(creatorProvider);
+    _creatorModel = model;
+    return model;
+  }
 
   /// Shortcut for accessing the app-wide theme-defined text theme.
   TextTheme get textTheme => Theme.of(context).textTheme;
