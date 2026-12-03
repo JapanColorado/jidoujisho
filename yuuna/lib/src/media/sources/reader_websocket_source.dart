@@ -35,19 +35,46 @@ class ReaderWebsocketSource extends ReaderMediaSource {
   /// List of received messages from the server.
   List<String> messages = [];
 
-  /// Manual search action.
+  /// Connect to the server at [address] and collect the text it sends.
   void setServerAddress({
     required String address,
   }) {
-    _channel = WebSocketChannel.connect(
+    _channel?.sink.close();
+
+    final WebSocketChannel channel = WebSocketChannel.connect(
       Uri.parse(address),
-    )..stream.asBroadcastStream().listen((message) {
-        _controller.add(null);
-        messages.add(message);
-      }, onError: (_) {
-        clearServerAddress();
-        mediaType.refreshTab();
-      });
+    );
+    _channel = channel;
+
+    channel.stream.listen((message) {
+      // Events of a connection that has since been replaced or closed by
+      // the user are of no interest.
+      if (!identical(_channel, channel) || message is! String) {
+        return;
+      }
+
+      messages.add(message);
+      _controller.add(null);
+    }, onError: (_) {
+      if (!identical(_channel, channel)) {
+        return;
+      }
+
+      clearServerAddress();
+      mediaType.refreshTab();
+    }, onDone: () {
+      if (!identical(_channel, channel)) {
+        return;
+      }
+
+      // The server closed the connection. Nothing handled this, so the
+      // source went on showing itself as connected for good. The text
+      // already received stays on screen; the connect button goes back to
+      // offering a connection.
+      _channel = null;
+      _controller.add(null);
+      mediaType.refreshTab();
+    });
   }
 
   /// Clear server action.
@@ -93,7 +120,7 @@ class ReaderWebsocketSource extends ReaderMediaSource {
     required AppModel appModel,
   }) {
     return [
-      if (isActive)
+      if (isActive || messages.isNotEmpty)
         buildClearButton(
           context: context,
           ref: ref,
@@ -112,8 +139,7 @@ class ReaderWebsocketSource extends ReaderMediaSource {
     return const ReaderWebsocketPage();
   }
 
-  /// Whether or not artist and title are non-null and override the current
-  /// media.
+  /// Whether or not there is a connection to a server.
   bool get isActive => _channel != null;
 
   /// Menu bar action.

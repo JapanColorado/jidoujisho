@@ -42,7 +42,9 @@ class _ReaderWebsocketPageState
       child: StreamBuilder<void>(
         stream: source.stream,
         builder: (context, snapshot) {
-          if (!source.isActive) {
+          // Text received before the server closed the connection stays
+          // readable.
+          if (!source.isActive && source.messages.isEmpty) {
             return buildNoActiveConnection();
           }
 
