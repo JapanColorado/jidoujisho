@@ -73,21 +73,15 @@ Future<void> depositDictionaryDataHelper(PrepareDictionaryParams params) async {
       try {
         final int id = params.dictionary.id;
         isar.writeTxnSync(() {
-          isar!.dictionaryEntrys
-              .filter()
-              .dictionary((q) => q.idEqualTo(id))
-              .deleteAllSync();
+          // Through the backlinks, as in `deleteDictionaryHelper`, so only
+          // this dictionary's rows are read.
+          final Dictionary? stored = isar!.dictionarys.getSync(id);
+          stored?.entries.filter().deleteAllSync();
           // Tags are keyed by `dictionaryId`; their `dictionary` link is never
           // set on import, so filtering on the link would match nothing.
           isar.dictionaryTags.filter().dictionaryIdEqualTo(id).deleteAllSync();
-          isar.dictionaryPitchs
-              .filter()
-              .dictionary((q) => q.idEqualTo(id))
-              .deleteAllSync();
-          isar.dictionaryFrequencys
-              .filter()
-              .dictionary((q) => q.idEqualTo(id))
-              .deleteAllSync();
+          stored?.pitches.filter().deleteAllSync();
+          stored?.frequencies.filter().deleteAllSync();
           // Drop headings that no other dictionary still references — same
           // condition as `deleteDictionaryHelper` so co-owned headings stay.
           isar.dictionaryHeadings
@@ -187,24 +181,19 @@ Future<void> deleteDictionaryHelper(DeleteDictionaryParams params) async {
 
   database.writeTxnSync(() {
     database.dictionarySearchResults.clearSync();
-    database.dictionaryEntrys
-        .filter()
-        .dictionary((q) => q.idEqualTo(id))
-        .deleteAllSync();
+    // Entries, pitches and frequencies are reached through the dictionary's
+    // backlinks, which reads only this dictionary's rows. Filtering each
+    // collection on its `dictionary` link instead examined every row of
+    // every installed dictionary.
+    dictionary.entries.filter().deleteAllSync();
     // Tags are keyed by `dictionaryId`; their `dictionary` link is never set
     // on import, so filtering on the link matched nothing and left this
     // dictionary's tags (and every heading linked to them) behind. Since ids
     // are reused (`highestId + 1`), those stale tags then showed up on the
     // next dictionary imported under the same id.
     database.dictionaryTags.filter().dictionaryIdEqualTo(id).deleteAllSync();
-    database.dictionaryPitchs
-        .filter()
-        .dictionary((q) => q.idEqualTo(id))
-        .deleteAllSync();
-    database.dictionaryFrequencys
-        .filter()
-        .dictionary((q) => q.idEqualTo(id))
-        .deleteAllSync();
+    dictionary.pitches.filter().deleteAllSync();
+    dictionary.frequencies.filter().deleteAllSync();
     database.dictionaryHeadings
         .filter()
         .entriesIsEmpty()
