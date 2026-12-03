@@ -30,7 +30,8 @@ final ttuBooksProvider =
   // Read, not watch: watching re-ran this (a headless WebView reading every
   // book out of IndexedDB) and flashed the grid to a spinner each time
   // AppModel notified its listeners for something unrelated. The language is
-  // the family key, and closing the reader invalidates the provider.
+  // the family key, and closing the reader invalidates the provider (see
+  // [ReaderTtuSource.onSourceExit]).
   return ReaderTtuSource.instance.getBooksHistory(
     appModel: ref.read(appProvider),
     language: language,
@@ -65,7 +66,14 @@ class ReaderTtuSource extends ReaderMediaSource {
     required AppModel appModel,
     required WidgetRef ref,
   }) async {
-    ref.invalidate(ttuBooksProvider(appModel.targetLanguage));
+    // The reader page that owns [ref] has been popped by now, and a disposed
+    // ref throws, which left the book grid showing what it held before the
+    // reader was opened. Go through a context that is still in the tree.
+    final context = appModel.navigatorKey.currentContext;
+    if (context != null) {
+      ProviderScope.containerOf(context, listen: false)
+          .invalidate(ttuBooksProvider(appModel.targetLanguage));
+    }
     // await exportBackup(appModel: appModel);
   }
 
