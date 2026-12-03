@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:audio_session/audio_session.dart';
@@ -105,27 +106,52 @@ class AudioSentenceField extends AudioExportField {
     );
   }
 
-  bool _initialised = false;
+  final List<StreamSubscription<dynamic>> _playerSubscriptions = [];
 
   /// Set up audio for new file.
+  ///
+  /// Every file gets a new player. The player it replaces used to be left
+  /// running and was never released, and the position, duration and play
+  /// state on screen stayed wired to the first player ever made, so they
+  /// stopped following playback once a second file had been set.
   Future<void> initialiseAudio(File file) async {
-    _audioPlayer = AudioPlayer();
-    await _audioPlayer.setFilePath(file.path);
-    await _audioPlayer.pause();
-    _positionNotifier.value = _audioPlayer.position;
-    _durationNotifier.value = _audioPlayer.duration ?? Duration.zero;
+    final AudioPlayer replaced = _audioPlayer;
+    final AudioPlayer player = AudioPlayer();
+    _audioPlayer = player;
 
-    if (!_initialised) {
-      _audioPlayer.durationStream.listen((duration) {
+    await _releasePlayer(replaced);
+
+    _playerSubscriptions
+      ..add(player.durationStream.listen((duration) {
         _durationNotifier.value = duration;
-      });
-      _audioPlayer.positionStream.listen((position) {
+      }))
+      ..add(player.positionStream.listen((position) {
         _positionNotifier.value = position;
-      });
-      _audioPlayer.playerStateStream.listen((playerState) {
+      }))
+      ..add(player.playerStateStream.listen((playerState) {
         _playerStateNotifier.value = playerState;
-      });
-      _initialised = true;
+      }));
+
+    await player.setFilePath(file.path);
+    await player.pause();
+    if (identical(_audioPlayer, player)) {
+      _positionNotifier.value = player.position;
+      _durationNotifier.value = player.duration ?? Duration.zero;
+    }
+  }
+
+  /// Stop listening to [player] and release it.
+  Future<void> _releasePlayer(AudioPlayer player) async {
+    for (final StreamSubscription<dynamic> subscription
+        in _playerSubscriptions) {
+      unawaited(subscription.cancel());
+    }
+    _playerSubscriptions.clear();
+
+    try {
+      await player.dispose();
+    } catch (error) {
+      debugPrint('$error');
     }
   }
 
@@ -317,8 +343,7 @@ class AudioSentenceField extends AudioExportField {
   // Executed on close of the creator screen.
   @override
   void onCreatorClose() async {
-    _initialised = false;
-    await _audioPlayer.stop();
-    await _audioPlayer.dispose();
+    await _releasePlayer(_audioPlayer);
+    _playerStateNotifier.value = null;
   }
 }
