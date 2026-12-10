@@ -515,19 +515,26 @@ void _stripListStyleType(dom.Element el) {
 
 /// Resolve the dictionary search a link inside a definition should run.
 ///
-/// Yomitan internal links look like `?query=規模の経済&wildcards=off&…`
-/// (percent-encoded), so the query parameter is read from the href. Using the
-/// raw href or the link text instead searched for `…&wildcards=off`, or for
-/// the term with its furigana glued in (`規き模ぼ…`) when the link wraps
-/// `<ruby>`. Returns null when there is nothing to search for.
+/// Yomitan internal links look like `?query=規模の経済&wildcards=off&…`, so
+/// the query parameter is read from the href. Using the raw href or the link
+/// text instead searched for `…&wildcards=off`, or for the term with its
+/// furigana glued in (`規き模ぼ…`) when the link wraps `<ruby>`. Returns null
+/// when there is nothing to search for.
+///
+/// Jitendex percent-encodes the term but other dictionaries (三省堂国語辞典,
+/// for one) put it in raw, and Dart's query decoding throws an
+/// [ArgumentError] on any non-ASCII character, so those are encoded first.
 String? _anchorSearchQuery(Map<Object, String> attributes, dom.Element? element) {
   final href = attributes['href']?.trim();
   if (href != null && href.startsWith('?')) {
     try {
-      final query = Uri.splitQueryString(href.substring(1))['query']?.trim();
+      final params = Uri.splitQueryString(_percentEncodeNonAscii(href.substring(1)));
+      final query = params['query']?.trim();
       if (query != null && query.isNotEmpty) return query;
     } on FormatException {
       // Malformed percent-encoding; fall back to the link text below.
+    } on ArgumentError {
+      // Same, as Dart reports a stray `%` in a query component.
     }
   }
 
@@ -536,6 +543,22 @@ String? _anchorSearchQuery(Map<Object, String> attributes, dom.Element? element)
 
   final text = element == null ? '' : _textWithoutRuby(element).trim();
   return text.isEmpty ? null : text;
+}
+
+/// Percent-encode the UTF-8 bytes of every non-ASCII character in [text],
+/// leaving ASCII (including existing `%XX` escapes) as it is.
+String _percentEncodeNonAscii(String text) {
+  final buffer = StringBuffer();
+  for (final rune in text.runes) {
+    if (rune < 0x80) {
+      buffer.writeCharCode(rune);
+    } else {
+      for (final byte in utf8.encode(String.fromCharCode(rune))) {
+        buffer.write('%${byte.toRadixString(16).toUpperCase().padLeft(2, '0')}');
+      }
+    }
+  }
+  return buffer.toString();
 }
 
 /// Text content of [node] with `<rt>`/`<rp>` furigana annotations skipped.
