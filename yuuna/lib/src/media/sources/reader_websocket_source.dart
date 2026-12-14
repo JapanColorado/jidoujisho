@@ -67,10 +67,8 @@ class ReaderWebsocketSource extends ReaderMediaSource {
         return;
       }
 
-      // The server closed the connection. Nothing handled this, so the
-      // source went on showing itself as connected for good. The text
-      // already received stays on screen; the connect button goes back to
-      // offering a connection.
+      // The server closed the connection. The text already received stays on
+      // screen; the connect button goes back to offering a connection.
       _channel = null;
       _controller.add(null);
       mediaType.refreshTab();

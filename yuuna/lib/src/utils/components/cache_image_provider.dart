@@ -23,8 +23,7 @@ class CacheImageProvider extends ImageProvider<CacheImageProvider> {
   final Uint8List Function() loadBytes;
 
   // Must be `loadImage`: Flutter removed `ImageProvider.load`, so a method
-  // named `load` no longer overrides anything and the base class returned a
-  // placeholder completer that never produced a frame (blank thumbnails).
+  // named `load` would override nothing and thumbnails would stay blank.
   @override
   ImageStreamCompleter loadImage(
       CacheImageProvider key, ImageDecoderCallback decode) {

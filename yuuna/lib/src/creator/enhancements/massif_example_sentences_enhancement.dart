@@ -249,9 +249,7 @@ class MassifExampleSentencesEnhancement extends Enhancement {
         results.add(result);
       }
 
-      /// Sort by: longest exact match -> shortest sentence. This used to run
-      /// inside the loop before each add, which re-sorted the list for every
-      /// sentence and still left the last one unsorted.
+      /// Sort by: longest exact match -> shortest sentence.
       results.sort((a, b) {
         /// Sort by longest subterm
         int longestMatch = b.longestExactMatch.compareTo(a.longestExactMatch);

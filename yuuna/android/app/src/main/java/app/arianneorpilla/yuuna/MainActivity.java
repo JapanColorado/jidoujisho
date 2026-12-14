@@ -191,8 +191,8 @@ public class MainActivity extends AudioServiceActivity {
                                 public void run() {
                                     // This runs after the channel handler has returned, so
                                     // nothing catches what it throws: an AnkiDroid that is
-                                    // missing, updating or refusing the query took the whole
-                                    // app down. Answer "no duplicate" instead, which is also
+                                    // missing, updating or refusing the query would take the
+                                    // whole app down. Answer "no duplicate" instead, which is also
                                     // what the Dart side makes of an error.
                                     boolean duplicate = false;
                                     try {

@@ -318,9 +318,9 @@ abstract class Language {
     required String searchTerm,
   }) {
     // Only the first word is wanted, but [searchTerm] is everything from
-    // the tapped character to the end of the text, and every tap used to
-    // run the whole of it through the tokeniser. A short window from the
-    // first visible character gives the same first word.
+    // the tapped character to the end of the text. A short window from the
+    // first visible character gives the same first word without tokenising
+    // all of it.
     const int window = 64;
     final int start = searchTerm.length - searchTerm.trimLeft().length;
     int end = start + window;

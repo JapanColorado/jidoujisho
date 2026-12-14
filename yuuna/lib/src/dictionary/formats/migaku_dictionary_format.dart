@@ -63,10 +63,7 @@ void prepareEntriesMigakuFormat({
   final Iterable<File> files = entities.whereType<File>();
 
   // Migaku dictionaries are small (typically <10k entries), so one
-  // transaction for the whole format keeps the code simple and is still
-  // dramatically faster than the previous per-entry putSync loop. The
-  // outer writeTxnSync that used to wrap all formats was removed when
-  // Yomichan moved to its own batched transactions.
+  // transaction for the whole format is enough.
   isar.writeTxnSync(() {
     int count = 0;
 

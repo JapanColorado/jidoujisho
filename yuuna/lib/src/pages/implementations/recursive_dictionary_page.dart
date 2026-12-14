@@ -171,7 +171,7 @@ class _RecursiveDictionaryPageState
   void searchAgain() {
     _result = null;
     // Without this, search() sees an unchanged query and returns early, so
-    // the results of a deleted dictionary were never replaced.
+    // the results of a deleted dictionary are never replaced.
     lastQuery = '';
     search(_controller.query);
   }

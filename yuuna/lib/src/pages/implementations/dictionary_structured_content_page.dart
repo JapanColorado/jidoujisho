@@ -78,10 +78,9 @@ final Queue<KeepAliveLink> _keptRenderedEntryLinks = Queue<KeepAliveLink>();
 /// Provides and caches the processed HTML of a [DictionaryEntry] to improve
 /// performance.
 ///
-/// The cache used to keep every entry rendered since the app started. It now
-/// holds the entries on screen plus the [_keptRenderedEntries] most recently
-/// rendered ones, which covers scrolling back through a result list and
-/// returning to a previous search.
+/// The cache holds the entries on screen plus the [_keptRenderedEntries] most
+/// recently rendered ones, which covers scrolling back through a result list
+/// and returning to a previous search.
 final dictionaryEntryHtmlProvider =
     Provider.autoDispose.family<String, DictionaryEntryHtmlKey>((ref, key) {
   final KeepAliveLink link = ref.keepAlive();
@@ -111,10 +110,8 @@ final dictionaryEntryHtmlProvider =
           _flattenSenseLists(document);
           // Drop Jitendex's "JMdict | Tatoeba" footer and any leftover
           // *-info tag spans (POS / misc / field / dialect) before styling.
-          // Both pass through here only for dictionaries imported before the
-          // import-time fix in yomichan_dictionary_format.dart — those
-          // imports stored the un-stripped JSON, so we clean it at render
-          // time too. Re-imports never carry these.
+          // The import strips both, but dictionaries imported by older
+          // builds still store them.
           _stripJitendexAttribution(document);
           _stripInlineInfoSpans(document);
           _styleJitendexInlineMarkers(document);
@@ -242,12 +239,9 @@ void _flattenSenseLists(dom.Document document) {
       if (firstGlossLi != null) {
         // Hanging indent. Wrap the marker in an inline-block span with an
         // explicit width so the rendered cell is exactly [_glossIndent]
-        // wide, no matter the font's natural CJK-vs-ASCII metrics. Then
+        // wide, no matter the font's natural CJK-vs-ASCII metrics, then
         // give every gloss after the first the same left padding so its
-        // text lines up under the first gloss's text. Without the fixed
-        // span width the marker+space cell is ~1.25em (CJK ① ≈ 1em + ASCII
-        // space ≈ 0.25em) which left a ~0.25em mismatch against a 1.5em
-        // padding.
+        // text lines up under the first gloss's text.
         final markerSpan = dom.Element.tag('span');
         markerSpan.attributes['style'] =
             'display:inline-block;width:$_glossIndent';
@@ -278,9 +272,8 @@ void _flattenSenseLists(dom.Document document) {
     }
   }
 
-  // Glossary <ul>s render with default `•` bullets in flutter_html — and
-  // the user wants the gloss list to read as plain newline-separated lines.
-  // Collect them and flatten alongside the sense lists.
+  // Glossary <ul>s render with default `•` bullets in flutter_html; flatten
+  // them alongside the sense lists so glosses read as plain lines.
   for (final ul in document.querySelectorAll('ul')) {
     if (ul.attributes['data-content'] == 'glossary') {
       glossaryLists.add(ul);
@@ -777,8 +770,8 @@ class _JitendexCalloutExtension extends HtmlExtension {
 
     if (_noteMarkers.contains(dc)) {
       // Jitendex already emits a "Note" label inside the structured content,
-      // so we don't add our own header here — that just produced "Note Note"
-      // in the rendered box. The italic body styling comes from upstream.
+      // so no header is added here. The italic body styling comes from
+      // upstream.
       return WidgetSpan(
         child: JidoujishoCalloutBox(
           accent: _noteAccent,
@@ -958,9 +951,7 @@ class JidoujishoDictionaryImage extends ConsumerWidget {
 
   /// Parse a Yomitan image dimension like `"1.5em"` or `"24px"` (or a bare
   /// number) into a logical-pixel value. Yomitan dictionaries commonly
-  /// declare image sizes in `em` so they scale with the user's font size; the
-  /// previous parser stripped all non-digits and butchered both the unit and
-  /// the decimal point.
+  /// declare image sizes in `em` so they scale with the user's font size.
   static double? _parseDimension(String? raw, double fontSize) {
     if (raw == null || raw.isEmpty) return null;
     final match = RegExp(r'^\s*(-?\d+(?:\.\d+)?)\s*([a-zA-Z%]*)\s*$').firstMatch(raw);

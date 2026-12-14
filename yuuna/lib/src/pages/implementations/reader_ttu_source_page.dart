@@ -399,8 +399,7 @@ class _ReaderTtuSourcePageState extends BaseSourcePageState<ReaderTtuSourcePage>
       onReceivedServerTrustAuthRequest: (controller, challenge) async {
         // The reader itself is served from this device. Anything else the
         // page talks to (Google Drive sync, with the user's token) must
-        // present a valid certificate; this used to accept any certificate
-        // from any host.
+        // present a valid certificate.
         final String host = challenge.protectionSpace.host;
         final bool isLocal = host == 'localhost' || host == '127.0.0.1';
         return ServerTrustAuthResponse(
@@ -970,10 +969,9 @@ function getSelectionText() {
     }
     return txt;
 };
-// This script runs again whenever the page reports a new title. Each run
-// defines tapToSelect afresh, so adding it without removing the previous
-// one left one more listener behind every time, and a tap was then handled
-// once per run. The style block piled up the same way.
+// This script runs again whenever the page reports a new title, and each
+// run defines tapToSelect afresh: remove the previous listener before
+// adding it, and add the style block only once.
 var reader = document.getElementsByClassName('book-content');
 if (reader.length != 0) {
   if (reader[0].jidoujishoTapToSelect) {

@@ -630,10 +630,8 @@ class _JidoujishoSelectableTextState extends State<JidoujishoSelectableText>
       ..addListener(_onControllerChanged);
   }
 
-  // This used to make a new controller on every rebuild (and two more when
-  // the state was created), none of which was disposed, and each of which
-  // started with no selection: any rebuild of the parent removed the
-  // highlight of the word just tapped.
+  // One controller for the life of the state, so a rebuild of the parent
+  // keeps the highlight of the word just tapped.
   @override
   void didUpdateWidget(JidoujishoSelectableText oldWidget) {
     super.didUpdateWidget(oldWidget);
@@ -694,8 +692,7 @@ class _JidoujishoSelectableTextState extends State<JidoujishoSelectableText>
     }
 
     widget.controller?.selection = selection;
-    // Once per change. A second, conditional call used to follow this one,
-    // so every new selection was reported twice.
+    // Once per change, so a new selection is reported once.
     widget.onSelectionChanged?.call(selection, cause);
 
     switch (Theme.of(context).platform) {

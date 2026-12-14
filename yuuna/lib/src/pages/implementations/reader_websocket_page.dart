@@ -120,8 +120,8 @@ class _ReaderWebsocketPageState
     List<InlineSpan> spans = [];
 
     // Offsets are counted in UTF-16 code units, which is what substring, the
-    // selection and the language helpers take. The rune count used before is
-    // short by one for every character outside the BMP ahead of the tap.
+    // selection and the language helpers take; a rune count would be short by
+    // one for every character outside the BMP ahead of the tap.
     int offset = 0;
     for (final int rune in text.runes) {
       String character = String.fromCharCode(rune);

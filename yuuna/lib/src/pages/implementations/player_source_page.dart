@@ -192,10 +192,9 @@ class _PlayerSourcePageState extends BaseSourcePageState<PlayerSourcePage>
         }
 
         // A stream opened from another app reports its position back and
-        // closes when the user leaves. This used to happen on `inactive`,
-        // which also fires when the notification shade is pulled down or a
-        // system dialog appears, and closed the player in the middle of a
-        // video. `paused` only follows when the app is really left.
+        // closes when the user leaves. Not on `inactive`, which also fires when
+        // the notification shade is pulled down or a system dialog appears;
+        // `paused` only follows when the app is really left.
         if (state == AppLifecycleState.paused &&
             source is PlayerNetworkStreamSource) {
           await ReceiveIntent.setResult(
@@ -334,10 +333,9 @@ class _PlayerSourcePageState extends BaseSourcePageState<PlayerSourcePage>
         ],
       );
     } catch (e, stackTrace) {
-      // Nothing can be played without these. Carrying on used to read the
-      // results that were never produced, which threw and left the loading
-      // spinner up for good, whether the cause was an unavailable video, no
-      // network or a video folder that no longer exists.
+      // Nothing can be played without these (unavailable video, no network,
+      // a video folder that no longer exists); carrying on would throw and
+      // leave the loading spinner up for good.
       debugPrint('Could not prepare the player: $e\n$stackTrace');
 
       if (mounted) {
@@ -2305,11 +2303,10 @@ class _PlayerSourcePageState extends BaseSourcePageState<PlayerSourcePage>
     List<InlineSpan> spans = [];
 
     // Offsets are counted in UTF-16 code units, which is what substring, the
-    // selection and the language helpers take. The rune count used before is
-    // short by one for every character outside the BMP ahead of the tap.
-    // One style for the whole line. The getter builds a new style (and
-    // looks the font up) each time it is read, which used to happen once
-    // per character.
+    // selection and the language helpers take; a rune count would be short by
+    // one for every character outside the BMP ahead of the tap.
+    // One style for the whole line: the getter builds a new style (and
+    // looks the font up) each time it is read.
     final TextStyle style = subtitleTextStyle;
 
     // The recognisers of the line this one replaces are released once the
@@ -2657,9 +2654,8 @@ class _PlayerSourcePageState extends BaseSourcePageState<PlayerSourcePage>
         lastSubtitle = subtitle;
       }
 
-      // Past the end of the last subtitle, that subtitle is the nearest.
-      // This returned null, so repeat, export and shadowing did nothing
-      // after the final line of dialogue.
+      // Past the end of the last subtitle, that subtitle is the nearest, so
+      // repeat, export and shadowing still work after the final line.
       return lastSubtitle;
     }
   }

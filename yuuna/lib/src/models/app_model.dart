@@ -1294,8 +1294,6 @@ class AppModel with ChangeNotifier {
 
   /// Persist a new app locale in preferences.
   Future<void> setAppLocale(String localeTag) async {
-    // This wrote 'appf_locale', a key nothing reads, so the choice made in
-    // the language dialog was never applied.
     await _preferences.put('app_locale', localeTag);
     notifyListeners();
   }
@@ -2087,10 +2085,8 @@ class AppModel with ChangeNotifier {
       throw Exception('Invalid mime type, must be image or audio');
     }
 
-    // Preparing the file used to sit outside any error handling. A file
-    // that could not be compressed or copied threw something other than
-    // the PlatformException the callers expect, and the export stopped
-    // without telling the user anything.
+    // Errors preparing the file become the PlatformException the callers
+    // expect, so the user is told the export failed.
     String destinationPath = destinationFile.path;
     try {
       if (destinationFile.existsSync()) {

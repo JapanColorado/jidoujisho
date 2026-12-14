@@ -21,11 +21,9 @@ abstract class BasePage extends ConsumerStatefulWidget {
 class BasePageState<T extends BasePage> extends ConsumerState<T> {
   // There is one [AppModel] and one [CreatorModel] for the life of the app.
   // They are remembered here because `ref` throws once the widget has been
-  // unmounted, which is already the case inside [dispose]: a dispose that
-  // read `appModel` threw before reaching `super.dispose()`, and its
-  // clean-up never ran. The same goes for a callback that finishes after
-  // its page has closed. (The creator model is only remembered once a page
-  // has used it, so that it is not created any earlier than before.)
+  // unmounted, which is already the case inside [dispose] and in callbacks
+  // that finish after the page has closed. (The creator model is only
+  // remembered once a page has used it, so it isn't created any earlier.)
   AppModel? _appModel;
   CreatorModel? _creatorModel;
 

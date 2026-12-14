@@ -200,9 +200,8 @@ class _ReaderChatgptPageState extends BaseSourcePageState<ReaderChatgptPage> {
   /// history is estimated instead.
   bool _tokenizerFailed = false;
 
-  /// The size of [messages] in tokens. The count is the one the reader has
-  /// always used to bound the history, for either provider; it only needs to
-  /// be roughly right.
+  /// The size of [messages] in tokens, used to bound the history for either
+  /// provider; it only needs to be roughly right.
   Future<int> _countTokens(List<Map<String, String>> messages) async {
     final String encoded = jsonEncode(messages);
     if (!_tokenizerFailed) {
@@ -439,8 +438,8 @@ class _ReaderChatgptPageState extends BaseSourcePageState<ReaderChatgptPage> {
     List<InlineSpan> spans = [];
 
     // Offsets are counted in UTF-16 code units, which is what substring, the
-    // selection and the language helpers take. The rune count used before is
-    // short by one for every character outside the BMP ahead of the tap.
+    // selection and the language helpers take; a rune count would be short by
+    // one for every character outside the BMP ahead of the tap.
     int offset = 0;
     for (final int rune in text.runes) {
       String character = String.fromCharCode(rune);

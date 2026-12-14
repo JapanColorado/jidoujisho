@@ -215,13 +215,10 @@ class SubtitleUtils {
 
       final FlutterFFmpeg flutterFFmpeg = FlutterFFmpeg();
 
-      // `execute` completes when FFmpeg has exited and closed its output,
-      // so there is nothing to wait for afterwards (a fixed one-second
-      // sleep per track used to follow). The command runs with
-      // `-loglevel quiet`, so its output cannot tell success from failure;
-      // the exit code and the file can. A track that FFmpeg could not turn
-      // into text (image-based subtitles, for one) is skipped, where it
-      // used to be listed as a track that failed when selected.
+      // `execute` completes when FFmpeg has exited and closed its output. The
+      // command runs with `-loglevel quiet`, so its output cannot tell success
+      // from failure; the exit code and the file can. A track FFmpeg could not
+      // turn into text (image-based subtitles, for one) is skipped.
       final int returnCode = await flutterFFmpeg.execute(command);
       if (returnCode != 0 ||
           !outputFile.existsSync() ||

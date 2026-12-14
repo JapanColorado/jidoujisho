@@ -45,8 +45,7 @@ class PickAudioEnhancement extends AudioEnhancement {
 
     Directory appDirDoc = await getApplicationSupportDirectory();
     // One folder per field, like the audio recorder: the folder is emptied
-    // on every pick, and term audio and sentence audio used to share it, so
-    // picking a file for one deleted the file picked for the other.
+    // on every pick, so term audio and sentence audio can't share one.
     String pickAudioPath = '${appDirDoc.path}/${field.uniqueKey}/pickAudio';
     Directory pickAudioDir = Directory(pickAudioPath);
     if (pickAudioDir.existsSync()) {

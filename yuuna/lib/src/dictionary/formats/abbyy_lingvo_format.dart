@@ -99,9 +99,8 @@ void prepareEntriesAbbyyLingvoFormat({
 
   List<String> lines = text.split('\n');
 
-  // The outer writeTxnSync that used to wrap all formats has moved into
-  // each format. DSL files are typically small (single-volume bilingual
-  // dictionaries), so one transaction for the whole import is fine.
+  // DSL files are typically small (single-volume bilingual dictionaries), so
+  // one transaction for the whole import is fine.
   isar.writeTxnSync(() {
     int count = 0;
     String term = '';
@@ -109,7 +108,7 @@ void prepareEntriesAbbyyLingvoFormat({
 
     // An entry is only written when the next headword line is reached, so a
     // trailing empty sentinel line flushes the final entry for files that
-    // don't end with a newline (it was silently dropped before).
+    // don't end with a newline.
     for (String line in [...lines, '']) {
       if (line.startsWith('#')) continue;
 

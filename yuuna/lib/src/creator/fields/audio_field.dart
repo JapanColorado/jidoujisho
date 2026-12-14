@@ -108,10 +108,8 @@ class AudioField extends AudioExportField {
 
   /// Set up audio for new file.
   ///
-  /// Every file gets a new player. The player it replaces used to be left
-  /// running and was never released, and the position, duration and play
-  /// state on screen stayed wired to the first player ever made, so they
-  /// stopped following playback once a second file had been set.
+  /// Every file gets a new player; the one it replaces is released, and the
+  /// position, duration and play state on screen follow the new one.
   Future<void> initialiseAudio(File file) async {
     final AudioPlayer replaced = _audioPlayer;
     final AudioPlayer player = AudioPlayer();

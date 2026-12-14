@@ -35,7 +35,7 @@ int fastHash(String string) {
 /// `putAllSync`; Migaku and ABBYY wrap their bodies in a single `writeTxnSync`
 /// each). Atomicity across the whole import is preserved by deleting the
 /// half-imported dictionary's rows in the catch block — failed imports leave
-/// no trace, matching the previous single-transaction behaviour.
+/// no trace.
 Future<void> depositDictionaryDataHelper(PrepareDictionaryParams params) async {
   Isar? isar;
   try {
@@ -182,15 +182,12 @@ Future<void> deleteDictionaryHelper(DeleteDictionaryParams params) async {
   database.writeTxnSync(() {
     database.dictionarySearchResults.clearSync();
     // Entries, pitches and frequencies are reached through the dictionary's
-    // backlinks, which reads only this dictionary's rows. Filtering each
-    // collection on its `dictionary` link instead examined every row of
-    // every installed dictionary.
+    // backlinks, which reads only this dictionary's rows.
     dictionary.entries.filter().deleteAllSync();
     // Tags are keyed by `dictionaryId`; their `dictionary` link is never set
-    // on import, so filtering on the link matched nothing and left this
-    // dictionary's tags (and every heading linked to them) behind. Since ids
-    // are reused (`highestId + 1`), those stale tags then showed up on the
-    // next dictionary imported under the same id.
+    // on import, so filtering on the link would match nothing. Ids are reused
+    // (`highestId + 1`), so leftover tags would show up on the next dictionary
+    // imported under the same id.
     database.dictionaryTags.filter().dictionaryIdEqualTo(id).deleteAllSync();
     dictionary.pitches.filter().deleteAllSync();
     dictionary.frequencies.filter().deleteAllSync();

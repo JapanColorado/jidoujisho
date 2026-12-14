@@ -399,8 +399,7 @@ Future<int?> prepareSearchResultsJapaneseLanguage(
     }
   } else {
     // Shorter prefixes of the term often deinflect to words a longer prefix
-    // already produced. Each is looked up once per kind of query (the line
-    // that was meant to record them built a set and threw it away).
+    // already produced. Each is looked up once per kind of query.
     Set<String> termDeinflectionsSearched = {};
     Set<String> readingDeinflectionsSearched = {};
 
@@ -572,9 +571,8 @@ Future<int?> prepareSearchResultsJapaneseLanguage(
                 .entriesIsNotEmpty()
                 .sortByTermLength()
                 // Shortest terms first, and only as many as the result can
-                // hold: one kana matches tens of thousands of headings, all
-                // of which were loaded, linked to the stored result and
-                // sorted before being cut down to the cap.
+                // hold: one kana matches tens of thousands of headings, which
+                // would all be loaded, linked and sorted before the cap.
                 .limit(limit())
                 .findAllSync();
 
@@ -594,9 +592,8 @@ Future<int?> prepareSearchResultsJapaneseLanguage(
                 .entriesIsNotEmpty()
                 .sortByTermLength()
                 // Shortest terms first, and only as many as the result can
-                // hold: one kana matches tens of thousands of headings, all
-                // of which were loaded, linked to the stored result and
-                // sorted before being cut down to the cap.
+                // hold: one kana matches tens of thousands of headings, which
+                // would all be loaded, linked and sorted before the cap.
                 .limit(limit())
                 .findAllSync();
 

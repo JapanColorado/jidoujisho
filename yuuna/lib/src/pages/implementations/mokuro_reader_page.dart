@@ -232,7 +232,7 @@ class _MokuroReaderPageState extends BaseSourcePageState<MokuroReaderPage>
     if (item != null) {
       // The 1-based page, as [ReaderMokuroSource.mediaItemForVolume] builds
       // it: the history progress bar is position / duration, and a 0-based
-      // index left the last page of a volume looking unfinished.
+      // index would leave the last page of a volume looking unfinished.
       item.position = MokuroVolumeDataStore.instance
               .progressFor(volume.volumeUuid)
               ?.page ??
@@ -490,8 +490,8 @@ class _MokuroReaderPageState extends BaseSourcePageState<MokuroReaderPage>
   Future<void> onSourcePagePop() async {
     _saveProgress();
     // Not awaited: the flush saves locally and then does a Drive round trip
-    // (several requests, with retries when offline). Waiting for it here left
-    // the back button dead for seconds. The sync service outlives this page.
+    // (several requests, with retries when offline), which would leave the
+    // back button dead for seconds. The sync service outlives this page.
     unawaited(MokuroSyncService.instance.flush());
   }
 

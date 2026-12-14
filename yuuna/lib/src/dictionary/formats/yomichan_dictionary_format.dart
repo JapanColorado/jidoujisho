@@ -579,15 +579,13 @@ void _walkAndStripTagSpans(
 ///  3. **No redundant backlink maintenance.** `heading.entries`,
 ///     `heading.pitches`, and `heading.frequencies` are `@Backlink` IsarLinks
 ///     — Isar derives them from the forward link Isar already persists when
-///     `putAllSync(entries)` saves `entry.heading.value`. The previous code
-///     called `heading.entries.add(entry); isar.dictionaryHeadings.putSync(heading)`
-///     after every entry, which paid for ~100k unnecessary heading writes.
+///     `putAllSync(entries)` saves `entry.heading.value`. Adding to the
+///     backlink and re-putting the heading would cost ~100k useless writes.
 ///
 /// The flush threshold is a fixed 10000 pending "leaf" rows (entries + pitches
-/// + frequencies). An earlier version had adaptive shrink-on-failure logic,
-/// but it interacted poorly with transient errors and was removed — if a
-/// batch is too big for the device, the user will see an OOM error rather
-/// than silent slowdown.
+/// + frequencies). Adaptive shrink-on-failure sizing interacts poorly with
+/// transient errors; if a batch is too big for the device, the user sees an
+/// OOM error rather than a silent slowdown.
 class _ImportBatcher {
   /// `tag_bank`-declared tag rows for this dictionary, keyed by
   /// `DictionaryTag.hash`. Small (typically <500 entries) and lives for the
@@ -747,12 +745,11 @@ class _BankCount {
 
 /// Count the items of a Yomichan bank file without decoding it.
 ///
-/// The import shows "n of total" while it writes, and used to get the total
-/// by running `jsonDecode` over every bank before decoding each one again to
-/// import it. For a large dictionary that doubled the most expensive step
-/// only to throw the result away. This walks the raw bytes instead, tracking
-/// just strings and bracket depth; every JSON structural character is ASCII,
-/// so the UTF-8 text does not need decoding either.
+/// The import shows "n of total" while it writes. Getting the total with
+/// `jsonDecode` would double the most expensive step of a large import, so
+/// this walks the raw bytes instead, tracking just strings and bracket depth;
+/// every JSON structural character is ASCII, so the UTF-8 text does not need
+/// decoding either.
 ///
 /// Returns null if the file does not look like one JSON array, in which
 /// case the caller falls back to decoding.
@@ -1161,8 +1158,7 @@ void preparePitchesYomichanFormat({
             List<Map<String, dynamic>>.from(data['pitches']);
         for (final distinctPitch in distinctPitchJsons) {
           final int? downstep = _parsePitchPosition(distinctPitch['position']);
-          // An unparseable position used to throw a cast error here and
-          // roll back the entire import.
+          // Skip an unparseable position rather than fail the whole import.
           if (downstep == null) continue;
           final pitch = DictionaryPitch(downstep: downstep);
           pitch.dictionary.value = params.dictionary;
@@ -1299,7 +1295,7 @@ _FreqShape? _parseFreqItem(String term, dynamic raw) {
 
     if (value == null && display == null) return null;
     // `displayValue` is optional in the schema; without a fallback these
-    // frequencies rendered as blank chips.
+    // frequencies render as blank chips.
     return (
       value?.toDouble() ?? _leadingNumber(display!)?.toDouble() ?? 0,
       display ?? _formatFrequencyNumber(value!),

@@ -217,8 +217,7 @@ abstract class PlayerMediaSource extends MediaSource {
       String output = await FlutterFFmpegConfig().getLastCommandOutput();
 
       // FFmpeg has exited by now. When it failed for any reason (expired
-      // stream URL, no network) there is no file, and waiting for one to
-      // appear never ended.
+      // stream URL, no network) there is no file, so don't wait for one.
       if (!output.contains('Output file is empty, nothing was encoded') &&
           imageFile.existsSync()) {
         NetworkToFileImage networkToFileImage =
@@ -312,7 +311,7 @@ abstract class PlayerMediaSource extends MediaSource {
     final FlutterFFmpeg flutterFFmpeg = FlutterFFmpeg();
     await flutterFFmpeg.execute(command);
 
-    // Without this a failed export handed the card a file that isn't there.
+    // Otherwise a failed export would hand the card a file that isn't there.
     return audioFile.existsSync() ? audioFile : null;
   }
 

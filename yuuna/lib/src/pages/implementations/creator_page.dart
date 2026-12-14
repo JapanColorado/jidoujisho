@@ -682,9 +682,8 @@ class _CreatorPageState extends BasePageState<CreatorPage> {
     return JidoujishoIconButton(
       tooltip: t.back,
       icon: Icons.arrow_back,
-      // Goes through [onWillPop] like the system back button does. Popping
-      // directly skipped it, and with it the clearing of the fields after
-      // editing an existing card.
+      // Goes through [onWillPop] like the system back button does, so the
+      // fields are cleared after editing an existing card.
       onTap: () => Navigator.maybePop(context),
     );
   }

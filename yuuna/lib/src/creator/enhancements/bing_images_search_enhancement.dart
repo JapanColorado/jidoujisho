@@ -99,7 +99,7 @@ class BingImagesSearchEnhancement extends ImageEnhancement {
         initialSettings: InAppWebViewSettings(blockNetworkImage: true),
         onLoadStop: (controller, uri) async {
           // Always release the wait below, or a page that could not be
-          // parsed left the image field loading for good.
+          // parsed would leave the image field loading for good.
           try {
             Directory appDirDoc = await getApplicationSupportDirectory();
             String bingImagesPath = '${appDirDoc.path}/bingImages';

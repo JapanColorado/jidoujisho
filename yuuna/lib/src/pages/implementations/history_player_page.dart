@@ -124,9 +124,9 @@ class HistoryPlayerPageState<T extends HistoryPlayerPage>
           child: AspectRatio(
             aspectRatio: mediaSource.aspectRatio,
             child: FadeInImage(
-              // Keyed by the item. A UniqueKey here discarded the image's
-              // state on every rebuild of the list, so each thumbnail was
-              // resolved and faded in again.
+              // Keyed by the item: a UniqueKey would discard the image's
+              // state on every rebuild of the list, so each thumbnail would
+              // fade in again.
               key: ValueKey<String>(item.uniqueKey),
               placeholder: MemoryImage(kTransparentImage),
               imageErrorBuilder: (_, __, ___) {

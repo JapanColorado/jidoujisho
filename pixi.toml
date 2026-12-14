@@ -13,8 +13,8 @@ scripts = ["scripts/env.sh"]
 pub-get = { cmd = "flutter pub get", cwd = "yuuna", description = "Resolve Dart dependencies" }
 codegen = { cmd = "flutter pub run build_runner build --delete-conflicting-outputs", cwd = "yuuna", description = "Regenerate *.g.dart (Isar collections + dart_mappable)" }
 
-# Build / install / run: release is the default, -debug variants for readable stacktraces.
-# Both are signed with the pinned debug keystore and share the app.arianneorpilla.yuuna appId.
+# Release is the default, -debug variants for readable stacktraces. Both share the
+# app.arianneorpilla.yuuna appId and signing (see CLAUDE.md).
 build = { cmd = "flutter build apk --release --target-platform android-arm64", cwd = "yuuna", description = "Build the arm64 release APK" }
 build-debug = { cmd = "flutter build apk --debug --target-platform android-arm64", cwd = "yuuna", description = "Build the arm64 debug APK" }
 build-all-abis = { cmd = "flutter build apk --release --split-per-abi", cwd = "yuuna", description = "Build per-ABI release APKs for distribution" }
@@ -25,5 +25,6 @@ run-debug = { cmd = "adb shell am start -a android.intent.action.MAIN -c android
 run-profile = { cmd = "flutter run --profile", cwd = "yuuna", description = "Hot-deploy a profile build to the connected device (fastest near-release iteration)" }
 clean = { cmd = "flutter clean", cwd = "yuuna", description = "Delete Flutter build outputs" }
 
-# Verification (no test suite; analyze has many pre-existing warnings)
+# Verification (analyze has many pre-existing warnings; CI fails only on errors)
 analyze = { cmd = "flutter analyze", cwd = "yuuna", description = "Run the Dart analyzer" }
+test = { cmd = "dart run test/mokuro_volume_data_merge_test.dart && dart run test/llm_client_test.dart", cwd = "yuuna", description = "Run the pure-Dart test scripts" }

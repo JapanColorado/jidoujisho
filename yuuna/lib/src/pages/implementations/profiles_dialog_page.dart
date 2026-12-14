@@ -393,9 +393,8 @@ class _ProfilesDialogPageState extends BasePageState<ProfilesDialogPage> {
     );
   }
 
-  // Bumped to rebuild the listening widget. (The state used to mix in
-  // ChangeNotifier just to be allowed to call notifyListeners() here; that
-  // replaced State.dispose with ChangeNotifier's, so State.dispose never ran.)
+  // Bumped to rebuild the listening widget. (Don't mix ChangeNotifier into
+  // the State for this: it replaces State.dispose, which then never runs.)
   final _modelNotifier = ValueNotifier<int>(0);
 
   Widget buildImportDropdown() {

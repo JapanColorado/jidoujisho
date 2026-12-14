@@ -26,9 +26,9 @@ final ttuServerProvider =
 /// A global [Provider] for getting ッツ Ebook Reader books from IndexedDB.
 final ttuBooksProvider =
     FutureProvider.family<List<MediaItem>, Language>((ref, language) {
-  // Read, not watch: watching re-ran this (a headless WebView reading every
-  // book out of IndexedDB) and flashed the grid to a spinner each time
-  // AppModel notified its listeners for something unrelated. The language is
+  // Read, not watch: watching would re-run this (a headless WebView reading
+  // every book out of IndexedDB) and flash the grid to a spinner whenever
+  // AppModel notifies its listeners for something unrelated. The language is
   // the family key, and closing the reader invalidates the provider (see
   // [ReaderTtuSource.onSourceExit]).
   return ReaderTtuSource.instance.getBooksHistory(
@@ -66,8 +66,7 @@ class ReaderTtuSource extends ReaderMediaSource {
     required WidgetRef ref,
   }) async {
     // The reader page that owns [ref] has been popped by now, and a disposed
-    // ref throws, which left the book grid showing what it held before the
-    // reader was opened. Go through a context that is still in the tree.
+    // ref throws. Go through a context that is still in the tree.
     final context = appModel.navigatorKey.currentContext;
     if (context != null) {
       ProviderScope.containerOf(context, listen: false)
@@ -336,7 +335,7 @@ class ReaderTtuSource extends ReaderMediaSource {
   /// Fetch the list of history items given JSON from IndexedDB.
   ///
   /// A record that cannot be read (a missing id, a number where text is
-  /// expected) is skipped, not allowed to throw: one odd book used to empty
+  /// expected) is skipped, not allowed to throw, so one odd book cannot empty
   /// the whole grid.
   List<MediaItem> getItemsFromJson(Map<String, dynamic> json, int port) {
     final List<dynamic> bookmarks =

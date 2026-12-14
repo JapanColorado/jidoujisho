@@ -138,10 +138,7 @@ abstract class ImageExportField extends Field with ChangeNotifier {
     int newSelectedSuggestionIndex = 0,
   }) {
     creatorModel.getFieldController(this).clear();
-    // With no images there is nothing to select. The check that was here
-    // could not be true for an index (`&&` where `||` was meant), and after
-    // clearing the field for an empty list it carried on and read
-    // `images.first`, which throws.
+    // With no images there is nothing to select.
     if (images.isEmpty) {
       clearFieldState(
         creatorModel: creatorModel,

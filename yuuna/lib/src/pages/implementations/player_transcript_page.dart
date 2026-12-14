@@ -92,8 +92,7 @@ class _PlayerTranscriptPageState
   final ItemPositionsListener _itemPositionsListener =
       ItemPositionsListener.create();
 
-  // Stays 0 when there are no subtitles; as a `late final` it was only
-  // assigned when there were some, and reading it otherwise would throw.
+  // Stays 0 when there are no subtitles.
   int _initialScrollIndex = 0;
   final _searchNotifier = ValueNotifier<bool>(false);
 
@@ -166,9 +165,8 @@ class _PlayerTranscriptPageState
     );
   }
 
-  // Bumped to rebuild the listening widget. (The state used to mix in
-  // ChangeNotifier just to be allowed to call notifyListeners() here; that
-  // replaced State.dispose with ChangeNotifier's, so State.dispose never ran.)
+  // Bumped to rebuild the listening widget. (Don't mix ChangeNotifier into
+  // the State for this: it replaces State.dispose, which then never runs.)
   final ValueNotifier<int> _playerModeNotifier = ValueNotifier<int>(0);
 
   PreferredSizeWidget? buildAppBar() {
@@ -271,7 +269,7 @@ class _PlayerTranscriptPageState
     }
 
     // The index is negative when the transcript was opened before the first
-    // subtitle; the sublists below then threw a RangeError.
+    // subtitle, and the sublists below would throw a RangeError.
     int index = _selectedIndexNotifier.value ?? 0;
     if (index >= widget.subtitles.length) {
       index = widget.subtitles.length - 1;
@@ -578,8 +576,8 @@ class _PlayerTranscriptPageState
     List<InlineSpan> spans = [];
 
     // Offsets are counted in UTF-16 code units, which is what substring, the
-    // selection and the language helpers take. The rune count used before is
-    // short by one for every character outside the BMP ahead of the tap.
+    // selection and the language helpers take; a rune count would be short by
+    // one for every character outside the BMP ahead of the tap.
     int offset = 0;
     for (final int rune in text.runes) {
       String character = String.fromCharCode(rune);
